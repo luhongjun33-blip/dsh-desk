@@ -1,0 +1,50 @@
+{
+  "name": "dsh-virtual-desktop-pro",
+  "version": "0.1.0",
+  "description": "DSH Windows virtual desktop plugin fork",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luhongjun33-blip/dsh-virtual-desktop-pro.git"
+  },
+  "homepage": "https://github.com/luhongjun33-blip/dsh-virtual-desktop-pro#readme",
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "tools/**",
+    "locale/**",
+    "README.md",
+    "CHANGELOG.md",
+    "DISCLOSURE",
+    "LICENSE"
+  ],
+  "engines": {
+    "dsh": ">=0.2.3 <0.4.0",
+    "node": ">=20.18"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": ">=0.2.3 <0.4.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": ">=0.2.3 <0.4.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "compatibility": {
+      "dsh": ">=0.2.3 <0.4.0",
+      "profiles": [
+        "desktop"
+      ],
+      "node": ">=20.18"
+    }
+  }
+}
