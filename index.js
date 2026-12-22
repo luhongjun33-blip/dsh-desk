@@ -297,8 +297,7 @@ function saveSettings(patch) {
     }
     if (key === 'smartSizing') { next[key] = patch[key] ? 1 : 0; continue }
     next[key] = patch[key]
-  }
-  writeJson(SETTINGS_PATH, next)
+  }  writeJson(SETTINGS_PATH, next)
   return next
 }
 
@@ -597,8 +596,7 @@ function spawnCred() {
   if (!existsSync(CREDWPF)) {
     log('credwpf.exe 缺失: ' + CREDWPF)
     return null
-  }
-  // 需要开一次登录框时，先把旧状态置为未认证，避免读到上一次的成功
+  }  // 需要开一次登录框时，先把旧状态置为未认证，避免读到上一次的成功
   writeJson(AUTH_PATH, { authenticated: false, user: '', reason: 'pending', at: new Date().toISOString() })
   const child = spawn(CREDWPF, [], { detached: false, stdio: 'ignore', windowsHide: false })
   state.authProc = child
@@ -897,8 +895,7 @@ export function apply(ctx) {
     const started = spawnHost({ hidden: deferShow })
     if (!started.ok) {
       // 没拉起来就把刚认的主退掉，别让一次失败的开占着锁
-      if (conv) releaseOwner('open-failed')
-      return json(res, 200, { ok: false, error: started.error, status: readStatus(conv) })
+      if (conv) releaseOwner('open-failed')      return json(res, 200, { ok: false, error: started.error, status: readStatus(conv) })
     }
     const status = await waitForConnected(45000, conv)
     if (status.connected) armDot()
@@ -1197,8 +1194,7 @@ export function apply(ctx) {
     name: 'vd_screen',
     description: '截取 DSH 虚拟桌面（隔离的虚拟桌面子会话）的当前画面，保存为 JPEG 并返回文件绝对路径与分辨率。桌面是独立的隔离子会话，看不到也不会影响用户真实电脑上的窗口。看完截图后用 vd_click / vd_move / vd_scroll / vd_drag 按同一套像素坐标操作它；有 1~5 号五个不同颜色的虚拟鼠标（cursor=1~5），需要多只鼠标同时各做各的事时用 vd_parallel。**所有鼠标点击、移动、滚动和拖动都必须调用这些 vd_ 工具完成（不要用 Blender 脚本或后台代码代替鼠标操作），这样虚拟桌面里才会显示每个鼠标各自的平滑移动和点击按下反馈（只动光标本体，不画背景特效或路线轨迹线）。**',
     parameters: {},
-    output: vdOutput,
-    async execute() {
+    output: vdOutput,    async execute() {
       const ready = automationReady()
       if (!ready.ok) return { ok: false, text: ready.text }
       return serialize(async () => {
@@ -1493,6 +1489,5 @@ export function apply(ctx) {
     }
   }, 'dsh-virtual-desktop: native child-session host')
 }
-
 
 
