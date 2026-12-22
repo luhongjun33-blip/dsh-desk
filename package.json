@@ -1,7 +1,7 @@
 {
-  "name": "dsh-virtual-desktop-pro",
+  "name": "@manbaout-08/dsh-virtual-desktop",
   "version": "0.1.0",
-  "description": "DSH Windows virtual desktop plugin fork",
+  "description": "DSH Windows virtual desktop plugin fork with isolated child-session desktop and visual automation",
   "type": "module",
   "main": "index.js",
   "license": "MIT",
@@ -46,5 +46,8 @@
       ],
       "node": ">=20.18"
     }
+  },
+  "bugs": {
+    "url": "https://github.com/luhongjun33-blip/dsh-virtual-desktop-pro/issues"
   }
 }
