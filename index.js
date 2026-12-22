@@ -297,7 +297,8 @@ function saveSettings(patch) {
     }
     if (key === 'smartSizing') { next[key] = patch[key] ? 1 : 0; continue }
     next[key] = patch[key]
-  }  writeJson(SETTINGS_PATH, next)
+  }
+  writeJson(SETTINGS_PATH, next)
   return next
 }
 
@@ -396,8 +397,7 @@ async function sendCommandOnce(op, args = {}, limitMs = CMD_TIMEOUT_MS) {
     const result = readJson(RESULT_PATH, null)
     if (result && Number(result.seq) === seq) {
       log('vd result op=' + op + ' seq=' + seq + ' ok=' + (result.ok === true) + (result.error ? ' err=' + result.error : ''))
-      return { ok: result.ok === true, seq, result }
-    }
+      return { ok: result.ok === true, seq, result }    }
     await sleep(120)
   }
   log('vd timeout op=' + op + ' seq=' + seq)
@@ -596,7 +596,8 @@ function spawnCred() {
   if (!existsSync(CREDWPF)) {
     log('credwpf.exe 缺失: ' + CREDWPF)
     return null
-  }  // 需要开一次登录框时，先把旧状态置为未认证，避免读到上一次的成功
+  }
+  // 需要开一次登录框时，先把旧状态置为未认证，避免读到上一次的成功
   writeJson(AUTH_PATH, { authenticated: false, user: '', reason: 'pending', at: new Date().toISOString() })
   const child = spawn(CREDWPF, [], { detached: false, stdio: 'ignore', windowsHide: false })
   state.authProc = child
@@ -795,8 +796,7 @@ export function apply(ctx) {
         if (!allowed.includes(req.method)) return json(res, 405, { ok: false, error: 'method-not-allowed' })
         try {
           await handler(req, res)
-        } catch (error) {
-          json(res, 500, { ok: false, error: 'internal', message: String(error?.message ?? error) })
+        } catch (error) {          json(res, 500, { ok: false, error: 'internal', message: String(error?.message ?? error) })
         }
       },
     }
@@ -895,7 +895,8 @@ export function apply(ctx) {
     const started = spawnHost({ hidden: deferShow })
     if (!started.ok) {
       // 没拉起来就把刚认的主退掉，别让一次失败的开占着锁
-      if (conv) releaseOwner('open-failed')      return json(res, 200, { ok: false, error: started.error, status: readStatus(conv) })
+      if (conv) releaseOwner('open-failed')
+      return json(res, 200, { ok: false, error: started.error, status: readStatus(conv) })
     }
     const status = await waitForConnected(45000, conv)
     if (status.connected) armDot()
