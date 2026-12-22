@@ -197,8 +197,7 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
             line.className = 'dvd-row'
             const left = document.createElement('span')
             left.className = 'dvd-row-left'
-            left.textContent = labelText
-            const value = document.createElement('span')
+            left.textContent = labelText            const value = document.createElement('span')
             value.className = 'dvd-row-value'
             if (role) value.dataset.role = role
             line.append(left, value)
@@ -297,7 +296,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
             // 都能强制关掉宿主并释放锁。/close 故意不校验 conv（关闭=显式用户操作，
             // 不算抢锁），所以这里不需要任何会话身份。
             const forceCloseRow = document.createElement('div')
-            forceCloseRow.className = 'dvd-actions'            const forceCloseButton = document.createElement('button')
+            forceCloseRow.className = 'dvd-actions'
+            const forceCloseButton = document.createElement('button')
             forceCloseButton.type = 'button'
             forceCloseButton.className = 'dvd-btn'
             forceCloseButton.dataset.variant = 'danger'
@@ -396,8 +396,7 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
           function placeOverlay() {
             const panel = findPanel()
             if (!panel || !state.overlay) return
-            const options = panel.querySelector(OPTIONS_SELECTOR)
-            if (!options) return
+            const options = panel.querySelector(OPTIONS_SELECTOR)            if (!options) return
             const rect = options.getBoundingClientRect()
             const style = state.overlay.style
             style.left = Math.round(rect.left) + 'px'
@@ -795,8 +794,7 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
             state.panel = null
           }
 
-          function startTimers() {
-            if (!state.pollTimer) {
+          function startTimers() {            if (!state.pollTimer) {
               const tick = async () => {
                 if (!state.open) { state.pollTimer = null; return }
                 await refresh()
@@ -895,7 +893,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
               const hash = String(window.location.hash || '').replace(/^#\/?/, '')
               const path = String(window.location.pathname || '').replace(/^\/+/, '')
               for (const part of [hash, path]) {
-                if (!part) continue                const hit = part.match(CONV_UUID) || part.match(CONV_HEX)
+                if (!part) continue
+                const hit = part.match(CONV_UUID) || part.match(CONV_HEX)
                 if (hit) return 'url:' + hit[0].toLowerCase()
               }
             } catch {}
@@ -994,8 +993,7 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
           // 但必须用 DSH 的开态语义闸门挡掉「关态常驻的隐藏外壳」（QA P0）。
           function dockRectOK(r) {
             if (!(r.width > 0 && r.height > 0)) return false
-            if (r.width > innerWidth * 0.92) return false
-            if (r.right < innerWidth - 8 || r.height < innerHeight - 80 || r.width < 200) return false
+            if (r.width > innerWidth * 0.92) return false            if (r.right < innerWidth - 8 || r.height < innerHeight - 80 || r.width < 200) return false
             return r.top <= 80
           }
 
@@ -1393,8 +1391,7 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
                 // 没生效，下次判读这一行就能看出标签/锚点是否同排、是否命中。
                 const labelY = Math.round(r.top + r.height / 2)
                 const anchorY = anchorRect
-                  ? Math.round(anchorRect.top + anchorRect.height / 2) : -1
-                console.debug('[dvd] dot avoid background tasks: ' + cleanText(hit.el) +
+                  ? Math.round(anchorRect.top + anchorRect.height / 2) : -1                console.debug('[dvd] dot avoid background tasks: ' + cleanText(hit.el) +
                   ' @' + Math.round(r.left) + ',' + Math.round(r.width) +
                   ' | pill=' + (pillEl.tagName || '') + '.' +
                   String(pillEl.className || '').slice(-24) +
@@ -1493,7 +1490,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
           // 返回修正后的 left（top 不变）；已含出屏保护。
           // f57：pillEl 非空 = 这次目标由「后台任务 N」胶囊算出（mode 1）。
           // 此时胶囊的**外层容器**（an3WzG_headerUtilities 这类 flex 包装 div，盒子比
-          // 可见胶囊宽出几十 px、本身没有可见内容）不是视觉障碍：拿它的左缘当 blocker          // 会把圆点从胶囊旁边再左推一次（真机实测被推到 66px 开外）。
+          // 可见胶囊宽出几十 px、本身没有可见内容）不是视觉障碍：拿它的左缘当 blocker
+          // 会把圆点从胶囊旁边再左推一次（真机实测被推到 66px 开外）。
           // 只跳过「包含胶囊的祖先」与「比按钮宽得多的大容器」，真正的同排按钮仍然避让。
           function avoidTopBarOverlap(left, top, pillEl) {
             const obstacles = topBarObstacles()
@@ -1593,203 +1591,3 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
               button = document.createElement('button')
               button.type = 'button'
               button.className = 'dvd-dot'
-              button.dataset.dvdDot = '1'
-              button.dataset.state = 'off'
-              button.dataset.appear = 'in'
-              button.setAttribute('aria-label', '虚拟桌面')
-            }
-            let tip = document.querySelector('.dvd-tip')
-            if (!tip) {
-              tip = document.createElement('div')
-              tip.className = 'dvd-tip'
-              tip.dataset.show = 'false'
-            }
-            // 用 onclick/onpointerenter 属性而不是 addEventListener：多个实例
-            // 复用时后写入的处理函数会覆盖前一个，不会一次点击发多次请求。
-            button.onclick = (event) => {
-              event.preventDefault()
-              event.stopPropagation()
-              onDotClick()
-            }
-            button.onpointerdown = (event) => event.stopPropagation()
-            // §5.2: replay the click if the WebView's first-activation ate it
-            armFirstClick(button, () => onDotClick())
-            button.onpointerenter = () => {
-              placeTip()
-              tip.dataset.show = 'true'
-            }
-            button.onpointerleave = () => { tip.dataset.show = 'false' }
-            dot.el = button
-            dot.tip = tip
-            if (button.parentNode !== document.body) document.body.append(button)
-            if (tip.parentNode !== document.body) document.body.append(tip)
-            // f43-A: 新建/接管 DOM 时清掉几何写入缓存，保证第一帧一定落位
-            dot.lastLeft = null
-            dot.lastTop = null
-            // f46: 稳定目标也要跟着清，否则新 DOM 会沿用旧实例的落点
-            dot.stableTarget = null
-            purgeDots(button, tip)
-          }
-
-          function hideDot() {
-            // f44: 隐藏态（page-away / 锚点失效 / 未 armed）不参与避让计算；
-            // 清掉状态后，下次重现会走全新一次 probe，日志也与实际一致。
-            clearBgTaskState()
-            // f46: 隐藏期间不保留落点，重现时按当前布局重新稳定一次
-            dot.stableTarget = null
-            if (!dot.el) return
-            dot.el.style.display = 'none'
-            if (dot.tip) dot.tip.dataset.show = 'false'
-          }
-
-          // f41/功能A：这颗锁是不是「别人的」。occupied 由服务端按 owner.json + 宿主
-          // 存活算出；ownedByMe 由服务端按本次请求带的 conv 算出。两个字段缺一不可：
-          // 只判 occupied 会把「我自己占着」也染红，只判 !ownedByMe 会在空闲时误红。
-          function dotLocked() {
-            const status = dot.status
-            return !!(status && status.occupied === true && status.ownedByMe !== true)
-          }
-
-          function paintDot() {
-            if (!dot.el) return
-            const status = dot.status
-            // f41/功能A：优先级 locked > reveal > busy > on/off。
-            // locked 是「别的对话占着这台桌面」，红点常亮、不呼吸、不参与揭示动画。
-            if (dotLocked()) {
-              dot.el.dataset.state = 'locked'
-              dot.el.dataset.busy = 'false'
-              dot.el.title = ''
-              if (dot.tip && !noticeTimer) dot.tip.textContent = '已在其他对话使用'
-              return
-            }
-            // 颜色口径（§5.6 用户拍板，f53 返工后一字不改）：
-            //   live=true  → data-state='on'  → 默认灰 = 虚拟桌面正在显示
-            //   live=false → data-state='off' → 绿(#25b06c) = 已隐藏/关着
-            // ⚠ 灰=开、绿=关。不要反过来。
-            // f53（问题1）：mini 模式下设置面板开着时，宿主把小屏 park 到屏外，
-            // Status().visible 已经是 false → live=false → 圆点自然是**绿色**，
-            // 与用户「打开设置那个点是绿色亮的」完全一致，不需要任何额外状态位。
-            let live = !!(status && status.running && status.visible !== false)
-            if (dot.reveal === 'appearing' || dot.reveal === 'green') live = false
-            if (dot.reveal === 'gray') live = true
-            dot.el.dataset.state = live ? 'on' : 'off'
-            dot.el.dataset.busy = dot.busy ? 'true' : 'false'
-            dot.el.title = ''
-            // f25/B: flashNotice 正在提示时不要被 100ms 轮询的 paintDot 覆盖文案。
-            // f53：绿点由「设置面板 park 出来的」时，tip 不能写「打开虚拟桌面」——
-            // 那时点它只会提示「先关掉设置面板」（f25/B 语义），写「打开」会误导。
-            if (dot.tip && !noticeTimer) {
-              if (dot.busy) dot.tip.textContent = '正在连接虚拟桌面…'
-              else if (!live && settingsPanelOpen() && status && status.running === true) dot.tip.textContent = '虚拟桌面已随设置隐藏'
-              else dot.tip.textContent = live ? '隐藏虚拟桌面' : '打开虚拟桌面'
-            }
-          }
-
-          // f24：设置里点「应用」会重启宿主。新进程可能丢掉 suspended.flag，
-          // 而 syncSuspend 的去重键没变不会重报 —— 用 pid 变化强制重报一次，
-          // 保证「设置开着时小屏一定藏着」不会因宿主重启而失效。
-          // 只在「已有旧 pid 且发生变化」时触发，首次 undefined→数字 不误报。
-          async function refreshDot() {
-            // f41/功能A：带上 conv，服务端才能算出 ownedByMe（这把锁是不是我的）
-            try { dot.status = await GET('dsh-virtual-desktop/status?conv=' + encodeURIComponent(getConvId())) } catch { dot.status = null }
-            if (dot.status?.armed === true) dot.armedLocal = true
-            else if (dot.status?.armed === false) dot.armedLocal = false
-            const pid = Number.isFinite(dot.status?.pid) ? dot.status.pid : null
-            if (pid !== null && dot.lastPid !== null && dot.lastPid !== undefined && pid !== dot.lastPid) {
-              dot.lastPid = pid
-              await syncSuspend(true)
-              // f41/功能B：宿主重启（设置里点「应用」）时 index.js 会清掉 page-away.flag
-              // （stopHost），去重键没变就不会重报 —— 强制重报一次，保证「不在对话页
-              // 就不显示」不会因宿主重启而失效。
-              await syncPage(true)
-              // f41/功能A：宿主换了新进程，占用状态可能已经变了（比如这句「应用」
-              // 是另一个对话点的），强制重刷一次占用归属。
-              await syncConv(true)
-            } else if (pid !== null) {
-              dot.lastPid = pid
-            }
-            paintDot()
-          }
-
-          async function onDotClick() {
-            if (dot.busy) return
-            if (dot.reveal === 'appearing' || dot.reveal === 'green' || dot.reveal === 'gray') return
-            // f41/功能A：这台桌面被别的对话占着 —— 点了不发任何请求，只给一句明确提示。
-            // 放在 dotBlocked 之前：锁的原因比「设置开着」更根本（设置提示会误导用户
-            // 以为关掉设置就能开）。绝不在这里做任何「抢过来」的动作。
-            if (dotLocked()) {
-              flashNotice('已在其他对话打开了虚拟桌面，请回到占用它的对话关闭')
-              return
-            }
-            // f25/B（f53 已回退到该语义）：设置面板真的开着时不再「假死」。设置与小屏
-            // 互斥（f24）——此时不该把小屏掀出来压住设置，要给用户可见反馈，而不是
-            // 点了没反应。圆点即使是绿的（设置把小屏 park 了），点了也只提示：
-            // 「绿 = 已隐藏」时点它本意是「打开」，而设置开着时打开会压住设置
-            // （用户 f25/B 明确反对），所以这里一律提示，不做任何 POST。
-            if (dotBlocked()) {
-              flashNotice('先关掉设置面板，再打开虚拟桌面')
-              return
-            }
-            dot.busy = true
-            paintDot()
-            const status = dot.status
-            try {
-              if (status && status.running && status.visible !== false) {
-                dot.status = { ...status, visible: false }
-                paintDot()
-                await POST('dsh-virtual-desktop/hide')
-              } else if (status && status.running) {
-                dot.status = { ...status, visible: true }
-                paintDot()
-                await POST('dsh-virtual-desktop/show')
-              } else {
-                const mode = status?.mode === 'big' ? 'big' : 'mini'
-                await ensureView(mode)
-                // f41/功能A：认主必须带 conv。dotLocked() 已经拦掉了「已知被占」的情况，
-                // 这里还带 conv 是为了两个对话几乎同时点开时的竞态：服务端以先到者为准，
-                // 后到者拿到 occupied，下面按拒绝文案提示，绝不会把别人的桌面抢过来。
-                const result = await POST('dsh-virtual-desktop/open', { convId: getConvId() })
-                if (result?.reason === 'occupied' || result?.error === 'occupied') {
-                  flashNotice('已在其他对话打开了虚拟桌面，请回到占用它的对话关闭')
-                  await refreshDot()
-                  dot.busy = false
-                  paintDot()
-                  return
-                }
-              }
-            } catch {}
-            await refreshDot()
-            dot.busy = false
-            paintDot()
-            if (dot.tip?.dataset.show === 'true') placeTip()
-          }
-
-
-          async function beginDotReveal() {
-            if (!dot.pendingReveal || dot.reveal !== 'pending') return
-            if (!dotArmed()) return
-            const token = ++dot.token
-            dot.pendingReveal = false
-            dot.reveal = 'appearing'
-            // §5.5: show a "connecting" state during the ~1.2s reveal wait
-            dot.busy = true
-            try {
-              if (!dot.el) buildDot()
-              dot.el.dataset.fade = ''
-              dot.el.dataset.appear = 'out'
-              dot.el.style.display = 'flex'
-              paintDot()
-              // 先让 data-appear=out 真正生效，再加 in，否则首帧可能直接跳出来
-              await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-              if (token !== dot.token) return
-              dot.el.dataset.appear = 'in'
-              await sleep(520)
-              if (token !== dot.token || !dotArmed()) { if (token === dot.token) { dot.reveal = 'done'; paintDot() } return }
-              dot.reveal = 'green'
-              paintDot()
-              await sleep(480)
-              if (token !== dot.token || !dotArmed()) { if (token === dot.token) { dot.reveal = 'done'; paintDot() } return }
-              // 圆点动画可以在设置弹窗还开着时播放；只有小屏必须等设置关掉才能掀出来
-              dot.reveal = 'gray'
-              dot.el.dataset.fade = 'slow'
-              paintDot()
