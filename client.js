@@ -197,7 +197,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
             line.className = 'dvd-row'
             const left = document.createElement('span')
             left.className = 'dvd-row-left'
-            left.textContent = labelText            const value = document.createElement('span')
+            left.textContent = labelText
+            const value = document.createElement('span')
             value.className = 'dvd-row-value'
             if (role) value.dataset.role = role
             line.append(left, value)
@@ -596,6 +597,7 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
             const payload = { mode, rect: g.rect, area: g.area, reset: true } // f40: diag 移除
             try { await POST('dsh-virtual-desktop/view', payload) } catch {}
           }
+
           let lastArea = ''
 
           // f75：只有 POST 真正成功才把 key 记为已上报；失败/被系统 modal resize loop
@@ -993,7 +995,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
           // 但必须用 DSH 的开态语义闸门挡掉「关态常驻的隐藏外壳」（QA P0）。
           function dockRectOK(r) {
             if (!(r.width > 0 && r.height > 0)) return false
-            if (r.width > innerWidth * 0.92) return false            if (r.right < innerWidth - 8 || r.height < innerHeight - 80 || r.width < 200) return false
+            if (r.width > innerWidth * 0.92) return false
+            if (r.right < innerWidth - 8 || r.height < innerHeight - 80 || r.width < 200) return false
             return r.top <= 80
           }
 
@@ -1391,7 +1394,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
                 // 没生效，下次判读这一行就能看出标签/锚点是否同排、是否命中。
                 const labelY = Math.round(r.top + r.height / 2)
                 const anchorY = anchorRect
-                  ? Math.round(anchorRect.top + anchorRect.height / 2) : -1                console.debug('[dvd] dot avoid background tasks: ' + cleanText(hit.el) +
+                  ? Math.round(anchorRect.top + anchorRect.height / 2) : -1
+                console.debug('[dvd] dot avoid background tasks: ' + cleanText(hit.el) +
                   ' @' + Math.round(r.left) + ',' + Math.round(r.width) +
                   ' | pill=' + (pillEl.tagName || '') + '.' +
                   String(pillEl.className || '').slice(-24) +
@@ -1590,4 +1594,1057 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
             if (!button) {
               button = document.createElement('button')
               button.type = 'button'
-              button.className = 'dvd-dot'
+              button.className = 'dvd-dot'              button.dataset.dvdDot = '1'
+              button.dataset.state = 'off'
+              button.dataset.appear = 'in'
+              button.setAttribute('aria-label', '虚拟桌面')
+            }
+            let tip = document.querySelector('.dvd-tip')
+            if (!tip) {
+              tip = document.createElement('div')
+              tip.className = 'dvd-tip'
+              tip.dataset.show = 'false'
+            }
+            // 用 onclick/onpointerenter 属性而不是 addEventListener：多个实例
+            // 复用时后写入的处理函数会覆盖前一个，不会一次点击发多次请求。
+            button.onclick = (event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              onDotClick()
+            }
+            button.onpointerdown = (event) => event.stopPropagation()
+            // §5.2: replay the click if the WebView's first-activation ate it
+            armFirstClick(button, () => onDotClick())
+            button.onpointerenter = () => {
+              placeTip()
+              tip.dataset.show = 'true'
+            }
+            button.onpointerleave = () => { tip.dataset.show = 'false' }
+            dot.el = button
+            dot.tip = tip
+            if (button.parentNode !== document.body) document.body.append(button)
+            if (tip.parentNode !== document.body) document.body.append(tip)
+            // f43-A: 新建/接管 DOM 时清掉几何写入缓存，保证第一帧一定落位
+            dot.lastLeft = null
+            dot.lastTop = null
+            // f46: 稳定目标也要跟着清，否则新 DOM 会沿用旧实例的落点
+            dot.stableTarget = null
+            purgeDots(button, tip)
+          }
+
+          function hideDot() {
+            // f44: 隐藏态（page-away / 锚点失效 / 未 armed）不参与避让计算；
+            // 清掉状态后，下次重现会走全新一次 probe，日志也与实际一致。
+            clearBgTaskState()
+            // f46: 隐藏期间不保留落点，重现时按当前布局重新稳定一次
+            dot.stableTarget = null
+            if (!dot.el) return
+            dot.el.style.display = 'none'
+            if (dot.tip) dot.tip.dataset.show = 'false'
+          }
+
+          // f41/功能A：这颗锁是不是「别人的」。occupied 由服务端按 owner.json + 宿主
+          // 存活算出；ownedByMe 由服务端按本次请求带的 conv 算出。两个字段缺一不可：
+          // 只判 occupied 会把「我自己占着」也染红，只判 !ownedByMe 会在空闲时误红。
+          function dotLocked() {
+            const status = dot.status
+            return !!(status && status.occupied === true && status.ownedByMe !== true)
+          }
+
+          function paintDot() {
+            if (!dot.el) return
+            const status = dot.status
+            // f41/功能A：优先级 locked > reveal > busy > on/off。
+            // locked 是「别的对话占着这台桌面」，红点常亮、不呼吸、不参与揭示动画。
+            if (dotLocked()) {
+              dot.el.dataset.state = 'locked'
+              dot.el.dataset.busy = 'false'
+              dot.el.title = ''
+              if (dot.tip && !noticeTimer) dot.tip.textContent = '已在其他对话使用'
+              return
+            }
+            // 颜色口径（§5.6 用户拍板，f53 返工后一字不改）：
+            //   live=true  → data-state='on'  → 默认灰 = 虚拟桌面正在显示
+            //   live=false → data-state='off' → 绿(#25b06c) = 已隐藏/关着
+            // ⚠ 灰=开、绿=关。不要反过来。
+            // f53（问题1）：mini 模式下设置面板开着时，宿主把小屏 park 到屏外，
+            // Status().visible 已经是 false → live=false → 圆点自然是**绿色**，
+            // 与用户「打开设置那个点是绿色亮的」完全一致，不需要任何额外状态位。
+            let live = !!(status && status.running && status.visible !== false)
+            if (dot.reveal === 'appearing' || dot.reveal === 'green') live = false
+            if (dot.reveal === 'gray') live = true
+            dot.el.dataset.state = live ? 'on' : 'off'
+            dot.el.dataset.busy = dot.busy ? 'true' : 'false'
+            dot.el.title = ''
+            // f25/B: flashNotice 正在提示时不要被 100ms 轮询的 paintDot 覆盖文案。
+            // f53：绿点由「设置面板 park 出来的」时，tip 不能写「打开虚拟桌面」——
+            // 那时点它只会提示「先关掉设置面板」（f25/B 语义），写「打开」会误导。
+            if (dot.tip && !noticeTimer) {
+              if (dot.busy) dot.tip.textContent = '正在连接虚拟桌面…'
+              else if (!live && settingsPanelOpen() && status && status.running === true) dot.tip.textContent = '虚拟桌面已随设置隐藏'
+              else dot.tip.textContent = live ? '隐藏虚拟桌面' : '打开虚拟桌面'
+            }
+          }
+
+          // f24：设置里点「应用」会重启宿主。新进程可能丢掉 suspended.flag，
+          // 而 syncSuspend 的去重键没变不会重报 —— 用 pid 变化强制重报一次，
+          // 保证「设置开着时小屏一定藏着」不会因宿主重启而失效。
+          // 只在「已有旧 pid 且发生变化」时触发，首次 undefined→数字 不误报。
+          async function refreshDot() {
+            // f41/功能A：带上 conv，服务端才能算出 ownedByMe（这把锁是不是我的）
+            try { dot.status = await GET('dsh-virtual-desktop/status?conv=' + encodeURIComponent(getConvId())) } catch { dot.status = null }
+            if (dot.status?.armed === true) dot.armedLocal = true
+            else if (dot.status?.armed === false) dot.armedLocal = false
+            const pid = Number.isFinite(dot.status?.pid) ? dot.status.pid : null
+            if (pid !== null && dot.lastPid !== null && dot.lastPid !== undefined && pid !== dot.lastPid) {
+              dot.lastPid = pid
+              await syncSuspend(true)
+              // f41/功能B：宿主重启（设置里点「应用」）时 index.js 会清掉 page-away.flag
+              // （stopHost），去重键没变就不会重报 —— 强制重报一次，保证「不在对话页
+              // 就不显示」不会因宿主重启而失效。
+              await syncPage(true)
+              // f41/功能A：宿主换了新进程，占用状态可能已经变了（比如这句「应用」
+              // 是另一个对话点的），强制重刷一次占用归属。
+              await syncConv(true)
+            } else if (pid !== null) {
+              dot.lastPid = pid
+            }
+            paintDot()
+          }
+
+          async function onDotClick() {
+            if (dot.busy) return
+            if (dot.reveal === 'appearing' || dot.reveal === 'green' || dot.reveal === 'gray') return
+            // f41/功能A：这台桌面被别的对话占着 —— 点了不发任何请求，只给一句明确提示。
+            // 放在 dotBlocked 之前：锁的原因比「设置开着」更根本（设置提示会误导用户
+            // 以为关掉设置就能开）。绝不在这里做任何「抢过来」的动作。
+            if (dotLocked()) {
+              flashNotice('已在其他对话打开了虚拟桌面，请回到占用它的对话关闭')
+              return
+            }
+            // f25/B（f53 已回退到该语义）：设置面板真的开着时不再「假死」。设置与小屏
+            // 互斥（f24）——此时不该把小屏掀出来压住设置，要给用户可见反馈，而不是
+            // 点了没反应。圆点即使是绿的（设置把小屏 park 了），点了也只提示：
+            // 「绿 = 已隐藏」时点它本意是「打开」，而设置开着时打开会压住设置
+            // （用户 f25/B 明确反对），所以这里一律提示，不做任何 POST。
+            if (dotBlocked()) {
+              flashNotice('先关掉设置面板，再打开虚拟桌面')
+              return
+            }
+            dot.busy = true
+            paintDot()
+            const status = dot.status
+            try {
+              if (status && status.running && status.visible !== false) {
+                dot.status = { ...status, visible: false }
+                paintDot()
+                await POST('dsh-virtual-desktop/hide')
+              } else if (status && status.running) {
+                dot.status = { ...status, visible: true }
+                paintDot()
+                await POST('dsh-virtual-desktop/show')
+              } else {
+                const mode = status?.mode === 'big' ? 'big' : 'mini'
+                await ensureView(mode)
+                // f41/功能A：认主必须带 conv。dotLocked() 已经拦掉了「已知被占」的情况，
+                // 这里还带 conv 是为了两个对话几乎同时点开时的竞态：服务端以先到者为准，
+                // 后到者拿到 occupied，下面按拒绝文案提示，绝不会把别人的桌面抢过来。
+                const result = await POST('dsh-virtual-desktop/open', { convId: getConvId() })
+                if (result?.reason === 'occupied' || result?.error === 'occupied') {
+                  flashNotice('已在其他对话打开了虚拟桌面，请回到占用它的对话关闭')
+                  await refreshDot()
+                  dot.busy = false
+                  paintDot()
+                  return
+                }
+              }
+            } catch {}
+            await refreshDot()
+            dot.busy = false
+            paintDot()
+            if (dot.tip?.dataset.show === 'true') placeTip()
+          }
+
+
+          async function beginDotReveal() {
+            if (!dot.pendingReveal || dot.reveal !== 'pending') return
+            if (!dotArmed()) return
+            const token = ++dot.token
+            dot.pendingReveal = false
+            dot.reveal = 'appearing'
+            // §5.5: show a "connecting" state during the ~1.2s reveal wait
+            dot.busy = true
+            try {
+              if (!dot.el) buildDot()
+              dot.el.dataset.fade = ''
+              dot.el.dataset.appear = 'out'
+              dot.el.style.display = 'flex'
+              paintDot()
+              // 先让 data-appear=out 真正生效，再加 in，否则首帧可能直接跳出来
+              await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+              if (token !== dot.token) return
+              dot.el.dataset.appear = 'in'
+              await sleep(520)
+              if (token !== dot.token || !dotArmed()) { if (token === dot.token) { dot.reveal = 'done'; paintDot() } return }
+              dot.reveal = 'green'
+              paintDot()
+              await sleep(480)
+              if (token !== dot.token || !dotArmed()) { if (token === dot.token) { dot.reveal = 'done'; paintDot() } return }
+              // 圆点动画可以在设置弹窗还开着时播放；只有小屏必须等设置关掉才能掀出来
+              dot.reveal = 'gray'
+              dot.el.dataset.fade = 'slow'
+              paintDot()
+              await sleep(650)
+              // f24：设置开着时小屏必须藏着。先同步「要隐藏」给宿主，再 show，
+              // 避免小屏先闪一下再藏（宿主 /show 时也会二次确认设置仍开着）。
+              await syncSuspend(true)
+              if (!dotArmed()) { dot.reveal = 'done'; paintDot(); return }
+              try { await POST('dsh-virtual-desktop/show') } catch {}
+              if (token !== dot.token) return
+              dot.status = { ...(dot.status ?? {}), running: true, connected: true, visible: true, armed: true }
+              dot.reveal = 'done'
+              paintDot()
+              await refreshDot()
+            } finally {
+              // §5.5: every exit path clears the connecting state
+              if (dot.reveal === 'done' || dot.reveal === 'idle') { dot.busy = false; paintDot() }
+            }
+          }
+
+          /* ---------- f42：页面归属判定（对话页正向特征） ---------- */
+          // f41 判据是顶栏那个 button[aria-label="更多操作"]。真机截图证明这个按钮
+          // 在 DSH **所有**页面都存在（⋮ 就是它），所以切到插件/插件市场/自动化任务/
+          // Token 统计/上下文洞察/角色卡库/更多时永远判「在对话页」，小屏不隐藏。
+          // f42 改成只认**对话页独有的正向特征**（不枚举非对话页 —— 以后装了新插件
+          // 或多出任何页面，只要没有对话页特征就一律隐藏，这正是用户要的语义）：
+          //   A) 可见 tab：精确匹配「对话」+（「上下文」或「编队」）同时在场
+          //   B) 可见输入区：placeholder / contenteditable / 空输入框提示文案里含
+          //      「发消息」「调用指令」「@文件或对话」
+          // 命中任一 = 对话页；一个都没有 = 离开，return false（兜底已反转，见下）。
+          const CONV_TABS = ['对话', '上下文', '编队']
+          const CONV_EDITOR_HINTS = ['发消息', '调用指令', '@文件或对话']
+          // 侧边栏七项只用于诊断日志，不做硬判据：选中态靠 class hash / 背景色，
+          // DSH 改版就失效（§14 教训）。真正决定隐藏的是「没有对话页特征」。
+          const NON_CONV_NAV = ['插件', '插件市场', '自动化任务', 'Token 统计', '上下文洞察', '角色卡库', '更多']
+          let pageDetectLogged = false
+          let pageAwayLogged = false
+
+          function cleanText(el) {
+            return String(el?.textContent || '').replace(/\s+/g, ' ').trim()
+          }
+          function isVisiblePageEl(el) {
+            if (!el || el.nodeType !== 1) return false
+            const r = el.getBoundingClientRect()
+            if (!(r.width > 0 && r.height > 0)) return false
+            // SPA 常把旧页面留在 DOM 里用 translate/left:-9999 挪出视口（不是 display:none），
+            // 只查尺寸会误判「还在对话页」。必须和视口有交集。
+            if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) return false
+            try {
+              const cs = getComputedStyle(el)
+              // visibility 会继承：元素自身 computed 为 hidden 就说明祖先也隐藏了
+              return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0
+            } catch { return true }
+          }
+          function conversationFeatures() {
+            const hits = []
+            const hasHint = (s) => CONV_EDITOR_HINTS.some((w) => String(s || '').includes(w))
+            // A) tab：先读文本（便宜），只对极少数精确命中的元素查可见性。
+            //    用「对话 + 上下文/编队」同桌，防止别处单个「对话」字样误命中。
+            const tabSeen = new Set()
+            const tabCandidates = document.querySelectorAll('button, [role="tab"], div, span')
+            for (const el of tabCandidates) {
+              const text = cleanText(el)
+              if (!CONV_TABS.includes(text)) continue
+              if (!isVisiblePageEl(el)) continue
+              tabSeen.add(text)
+              if (tabSeen.has('对话') && (tabSeen.has('上下文') || tabSeen.has('编队'))) {
+                hits.push('tabs:' + [...tabSeen].join('+'))
+                break
+              }
+            }
+            // B1) 原生 placeholder / aria-label / data-placeholder（含 contenteditable）。
+            if (!hits.length) {
+              const inputs = document.querySelectorAll('[placeholder], [aria-label], [data-placeholder], textarea, [contenteditable]')
+              for (const el of inputs) {
+                const raw = [el.getAttribute('placeholder'), el.getAttribute('aria-label'),
+                  el.getAttribute('data-placeholder')].filter(Boolean).join(' ')
+                if (!hasHint(raw) || !isVisiblePageEl(el)) continue
+                hits.push('editor:' + raw.slice(0, 40))
+                break
+              }
+            }
+            // B2) DSH 常见做法：提示文案是一个普通 span/div 盖在空输入框上，
+            //     并不在 placeholder 属性里。要求同时出现「发消息」和另两段之一，
+            //     且限定短文本，避免把整页容器误当成输入框。
+            if (!hits.length) {
+              const hints = document.querySelectorAll('span, div')
+              for (const el of hints) {
+                const text = cleanText(el)
+                if (text.length > 160 || !text.includes('发消息')) continue
+                if (!(text.includes('调用指令') || text.includes('@文件或对话'))) continue
+                if (!isVisiblePageEl(el)) continue
+                hits.push('editorHint:' + text.slice(0, 60))
+                break
+              }
+            }
+            return hits
+          }
+          function navDiagnostic() {
+            const out = []
+            try {
+              const all = document.querySelectorAll('button, [role="button"], a, div, span')
+              for (const el of all) {
+                const text = cleanText(el)
+                if (!NON_CONV_NAV.includes(text) || !isVisiblePageEl(el)) continue
+                let state = ''
+                try {
+                  const cs = getComputedStyle(el)
+                  state = 'bg=' + cs.backgroundColor +
+                    ',aria=' + (el.getAttribute('aria-selected') ?? '-') +
+                    ',cls=' + String(el.className || '').slice(0, 40)
+                } catch {}
+                out.push(text + '{' + state + '}')
+                if (out.length >= 7) break
+              }
+            } catch {}
+            return out
+          }
+          function logPageDetect(hits) {
+            if (pageDetectLogged) return
+            pageDetectLogged = true
+            try {
+              const topLabels = [...document.querySelectorAll('button, [role="button"]')]
+                .map((el) => ({ el, r: el.getBoundingClientRect() }))
+                .filter(({ r }) => r.width > 0 && r.height > 0 && r.top < 80)
+                .map(({ el }) => (cleanText(el) || el.getAttribute('aria-label') || el.getAttribute('title') || '').slice(0, 20))
+                .slice(0, 8)
+              console.debug('[dvd] page detect', 'onConversation=', hits.length > 0,
+                'features=', hits.length ? hits : 'none', 'nav=', navDiagnostic(),
+                'hash=', window.location.hash, 'title=', document.title, 'topButtons=', topLabels)
+            } catch {}
+          }
+          function onConversation() {
+            // f53（问题1）：不再因为「设置面板开着」直接判「离开对话页」（老代码是
+            // `if (settingsPanelOpen()) return false`）。那条判据会让 syncPage 把
+            // page-away.flag 写盘 —— mini 模式下开设置时，tickDot 的 pageAway 分支
+            // 会把圆点一起藏掉，正是用户报的「打开设置，上面那个点也被隐藏了」。
+            // 设置期间的页面归属现在由 syncPage() 在源头冻结（模态开着时页面结构
+            // 不可信，与「DSH 最小化」同一策略），不需要在这里判。
+            const features = conversationFeatures()
+            logPageDetect(features)
+            // f42 兜底反转（用户明确要求）：对话页特征全无 → 判「离开对话页」，
+            // 小屏和圆点一起隐藏。弃用 f41 的「找不到锚点就当作在对话页」——
+            // 那会让所有插件页都露出小屏。DSH 真改版时最坏只是短暂隐藏；
+            // 圆点仍在、从「更多」里点开虚拟桌面仍可用，不至于完全失能。
+            return features.length > 0
+          }
+
+          // 上报去重键：null = 还没报过（第一次一定发）。失败时置回 null，下一轮重试。
+          // 连续确认（f42 保留，不动）：换页时内容区可能有一两帧处于卸载/重建状态，
+          // 单帧判定会让小屏在对话页里闪一下或晚一帧隐藏。同一个新结论要连续读到
+          // 2 次（≈240ms）才上报；端到端 240ms + 宿主 200ms 轮询 ≈ 0.44s < 0.5s。
+          // 端到端：240ms 确认 + 宿主 200ms 轮询 ≈ 0.44s，仍在验收的 0.5s 内。
+          let pageAwayOn = null
+          let pageAwayStreak = 0
+          async function syncPage(force = false) {
+            // DSH 最小化 / 切到别的应用：visibilityState=hidden。这里既不判定也不上报，
+            // 保持上一次的归属结论 —— 最小化不是「离开对话页」（§3.2：owner 隐藏机制接管）。
+            // 若这里硬报 page=false：用户在插件市场页最小化 DSH、再把窗口拉回来时，
+            // 宿主会按 owner 恢复先把小屏掀出来，120ms 后前端才重新报 page=true 再 park
+            // 一次 —— 用户看到小屏在插件页上闪一下。保持结论就没有这一帧。
+            // force（宿主重启后的补报）例外：那时必须把「上一次的结论」重新写盘一次，
+            // 因为 index.js 的 stopHost 会把 page-away.flag 清掉。
+            const hidden = document.visibilityState === 'hidden'
+            // f53（问题1）：设置面板开着时冻结页面归属结论 —— 不判、不上报。
+            // 设置卡片是模态层，可能压住对话区的正向特征导致误判「离开对话页」；一旦
+            // 写成 page-away.flag，宿主固然会把小屏 park（这是期望的），但 tickDot 的
+            // pageAway 分支也会把圆点一起藏掉（用户明确不要）。设置期间的隐藏只由
+            // suspend 一条路径负责（f24 语义不变）。
+            // force（宿主重启后补报）例外：index.js 的 stopHost 会把 flag 清掉，
+            // 那时必须把「上一次的结论」重写一次真相。
+            if (!force && settingsPanelOpen()) return
+            if (hidden && !force) return
+            const away = hidden ? pageAwayOn === true : !onConversation()
+            if (away === pageAwayOn) {
+              pageAwayStreak = 0
+              if (!force) return
+            } else {
+              if (!force) {
+                pageAwayStreak += 1
+                if (pageAwayStreak < 2) return
+              }
+              pageAwayStreak = 0
+            }
+            pageAwayOn = away
+            if (away && !pageAwayLogged) {
+              pageAwayLogged = true
+              try { console.debug('[dvd] page away -> park mini') } catch {}
+            }
+            try { await POST('dsh-virtual-desktop/page', { on: away }) }
+            catch { pageAwayOn = null }
+          }
+
+          function tickDot() {
+            if (!ownsDot()) {
+              // 新实例已经接管：旧实例立即收手。不要 remove 共用的 DOM 节点，
+              // 否则新实例下一帧又得重建，视觉上就是圆点闪烁/瞬移。
+              dot.el = null
+              dot.tip = null
+              dot.frame = 0
+              if (dot.timer) clearInterval(dot.timer)
+              dot.timer = null
+              return            }
+            dot.frame = requestAnimationFrame(tickDot)
+            // f41/功能B：不在对话页时圆点也不该出现 —— 头部锚点有可能在插件市场/
+            // 自动化任务页依然残留（同一套顶栏），光靠 anchor 的尺寸判不出来。
+            // 这里用 120ms 轮询得出的页面归属状态（最多 120ms 迟滞，远小于验收的 0.5s），
+            // 不在每帧重复做 DOM 查询。
+            // f53（问题1）：设置面板开着时不走 page-away 隐藏 —— 用户要求「开设置时
+            // 圆点不隐藏、还要是绿色」。正常情况下 syncPage 已冻结归属、不会产生
+            // pageAway=true；这条排除是兜底（例如上一轮遗留的 flag / 宿主重启补报）。
+            if ((pageAwayOn === true || dot.status?.pageAway === true) && !settingsPanelOpen()) { hideDot(); return }
+            // f64（用户 bug：打开设置后绿点跑到设置卡片里，钉在「打开配置文件」旁边）：
+            // 设置弹窗打开时主顶栏被模态层盖住，锚点扫描会把设置里的按钮当作顶栏元素，
+            // 圆点于是被摆进设置卡片右上角，点了还只提示「先关设置面板」。
+            // 设置开着时直接隐藏圆点：开关虚拟桌面由设置里的「虚拟桌面」页签负责，
+            // 关掉设置后圆点按原位置回来。（f53 的「设置开着圆点仍可见」就此作废。）
+            if (settingsPanelOpen()) { hideDot(); return }
+            // f63/取证：右侧栏首次展开 → 自动 dump 一次真实 DOM（一次性、限量；
+            // 只读 querySelector，不影响任何定位逻辑）。
+            if (!surveyAuto.side) {
+              try {
+                if (document.querySelector(SIDEBAR_OPEN_SEL)) {
+                  surveyAuto.side = true
+                  queueSurvey('sidebar-open')
+                }
+              } catch {}
+            }
+            const anchor = dotAnchor()
+            if (!anchor || !dotArmed()) { hideDot(); return }
+            const rect = anchor.getBoundingClientRect()
+            if (rect.width === 0 || rect.height === 0) { hideDot(); return }
+            /* f63/修复①（布局剧变守门员）：先算后台任务避让，再用锚点单帧位移判定
+               布局剧变。注意顺序与放行条件：
+               · 右栏开合会把锚点单帧推走一大段（侧栏宽度），f51 的
+                 data-sidebar-right-open 判定要等 React 提交后几帧才生效 —— 这段
+                 窗口期正是「点右栏按钮圆点乱飘后消失」的乱飘段。剧变当帧立即原地
+                 隐藏 + 重置全部避让状态 + 静默 300ms，圆点绝不连续飞行。
+               · 「后台任务 N」胶囊出现/消失也会让 ⋮ 回填/让位（锚点单帧移动约一个
+                 胶囊宽），但那是期望中的丝滑平移：胶囊出现锚点**右移**（守门员只看
+                 左移与纵向跳变，天然放行）；胶囊消失锚点左移但此时 wasBgTask=true 且
+                 avoid=null，显式放行（wasBgTask && !avoid）。 */
+            const wasBgTask = dot.bgTaskActive
+            const avoid = bgTaskTarget(rect)
+            const nowMs = Date.now()
+            if (layoutGuard.suppressUntil > nowMs) { hideDot(); return }
+            const prevAnchor = layoutGuard.lastAnchor
+            if (prevAnchor) {
+              const jumpedUp = Math.abs(rect.top - prevAnchor.top) > LAYOUT_JUMP_PX
+              const jumpedLeft = rect.left < prevAnchor.left - LAYOUT_JUMP_PX
+              if (jumpedUp || (jumpedLeft && !(wasBgTask && !avoid))) {
+                clearBgTaskState()
+                dot.stableTarget = null
+                layoutGuard.suppressUntil = nowMs + LAYOUT_SETTLE_MS
+                layoutGuard.lastAnchor = { left: rect.left, top: rect.top }
+                hideDot()
+                return
+              }
+            }
+            layoutGuard.lastAnchor = { left: rect.left, top: rect.top }
+            if (dot.reveal === 'pending') beginDotReveal()
+            if (!dot.el) buildDot()
+            dot.el.style.display = 'flex'
+            // 圆点入场动画如果被 token 取消/脚本重载打断，data-appear 可能停在 out，
+            // 看起来就是“按钮还在但看不见”。空闲态强制恢复可见，避免圆点消失。
+            if (dot.reveal === 'idle' || dot.reveal === 'done') dot.el.dataset.appear = 'in'
+            // 找不到左邻时 anchor 是「更多操作」本体，要额外留出更新按钮的槽位；
+            // 找到更新按钮/≡ 时只隔 30px。f48: 用 dotAnchor 同一次判定的结果，
+            // 不再在这里重新 querySelector —— 侧栏展开后两次判定可能不是同一个按钮。
+            const gap = dotAnchorIsMore ? 60 : 30
+            let left = Math.round(Math.max(8, rect.left - gap))
+            let top = Math.round(rect.top + (rect.height - DVD_DOT_SIZE) / 2)
+            // f43-A: 后台任务标签出现时改用它左侧的位置；标签消失 → 回到上面的原算法。
+            // f63: avoid 计算已前移到布局剧变守门员之前（见上方注释），此处只消费结果。
+            const mode = avoid ? 1 : 0
+            if (avoid) { left = avoid.left; top = avoid.top }
+            // f44 几何兜底：哪怕标签探测失效，只要目标矩形压住顶栏任何按钮/标签
+            // 就自动左挪出净空。放在 avoid 之后，两种定位路径都受保护。
+            left = avoidTopBarOverlap(left, top, avoid ? avoid.pillEl : null)
+            // f47: 单帧左移硬上限 —— 以「上一次真正写入的目标」为基准。f63: 上限从
+            // 60px 收紧到 24px（BG_MAX_LEFT_STEP），连续左飞最多 3 帧 72px，配合上方
+            // 布局剧变守门员，「飞到左侧栏中部」的多帧累积轨迹被彻底封死。
+            // （右移不设限：标签消失后丝滑回锚点原位仍然是一帧到位。）
+            if (dot.lastLeft != null && left < dot.lastLeft - BG_MAX_LEFT_STEP) {
+              left = dot.lastLeft - BG_MAX_LEFT_STEP
+            }
+            /* f59/问题A：最终硬下限（上面所有步骤之后、稳定化之前）。mode=1 时圆点
+               必须贴可见胶囊左缘；任何上游误算都不许把它推到 pill.left-40 以左。
+              有真实左邻时跳过本兜底（那时「挪到左邻左边」是正确落位，强制下限反而会压住
+             左邻）。right 方向不设限，胶囊消失回锚点原位仍是一帧到位。 */
+            if (mode === 1 && avoid && avoid.pillEl && avoid.pillEl.isConnected &&
+                !(avoid.neighborEl && avoid.neighborEl.isConnected)) {
+              try {
+                const pr = avoid.pillEl.getBoundingClientRect()
+                if (pr.width > 0 && pr.height > 0) {
+                  const floor = Math.round(pr.left - DVD_DOT_SIZE - dotClearance() - BG_FLOOR_SLACK)
+                  if (left < floor) {
+                    // 一次性诊断（只在真正触发兜底那帧打，不刷屏）：给出胶囊/目标/兜底后
+                    // 三个 left，下一轮真机若仍跑远，发这一行即可定位是哪一步误算。
+                    if (dot.floorLogged !== true) {
+                      dot.floorLogged = true
+                      try {
+                        console.debug('[dvd] dot f59 floor: pill.left=' + Math.round(pr.left) +
+                          ' preFloor=' + Math.round(left) + ' floor=' + floor +
+                          ' clearance=' + dotClearance())
+                      } catch {}
+                    }
+                    left = floor
+                  }
+                }
+              } catch {}
+            }
+            // f46 保留的稳定化：兜底之后再做一次统一量化（2px 网格 + 6px 滞回），
+            // 把探测节点摇摆和障碍缓存刷新的几像素差异都挡在 style 写入之前。
+            const stable = stabilizeDotTarget(left, top, mode)
+            left = stable.left
+            top = stable.top
+            // transition 去重：只在目标变化 ≥2px 时才写 style。若每帧都写同一个值，
+            // CSS transition 会被不断从当前插值位置重新启动，圆点永远平滑不到目标。
+            if (dot.lastLeft == null || Math.abs(left - dot.lastLeft) >= DOT_WRITE_MIN) {
+              dot.el.style.left = left + 'px'
+              dot.lastLeft = left
+            }
+            if (dot.lastTop == null || Math.abs(top - dot.lastTop) >= DOT_WRITE_MIN) {
+              dot.el.style.top = top + 'px'
+              dot.lastTop = top
+            }
+            // f25/B: 圆点永远可点（除入场揭示动画期间外）。之前把 dotBlocked()（有
+            // dialog）也算进来，任何浮层/下拉一出现圆点就被 pointerEvents:none 点不动，
+            // 而且没有任何反馈——这就是用户说的「圆点点不动」。设置真的开着时，
+            // onDotClick 里会给出「先关设置」的可见提示，而不是把圆点焊死。
+            dot.el.style.pointerEvents = (dot.reveal !== 'idle' && dot.reveal !== 'done') ? 'none' : ''
+            if (dot.tip?.dataset.show === 'true') placeTip()
+          }
+
+          function startDot() {
+            takeDotOwnership()
+            paintDot()
+            refreshDot()
+            if (!dot.timer) dot.timer = setInterval(refreshDot, 100)
+            if (!dot.frame) dot.frame = requestAnimationFrame(tickDot)
+          }
+
+          function stopDot() {
+            if (ownsDot()) window[DOT_OWNER] = null
+            dot.token += 1
+            dot.pendingReveal = false
+            dot.reveal = 'done'
+            if (dot.frame) cancelAnimationFrame(dot.frame)
+            dot.frame = 0
+            if (dot.timer) clearInterval(dot.timer)
+            dot.timer = null
+            dot.el?.remove()
+            dot.tip?.remove()
+            dot.el = null
+            dot.tip = null
+          }
+
+          // 设置卡片本体判定（f25）：只认「真正的设置面板」，不再把任意
+          // [role=dialog] / [aria-modal] / 可见的「打开配置文件」按钮当成设置开着。
+          // 之前判定过宽，DSH 的下拉菜单、命令面板、附件预览、tooltip 一旦命中，
+          // 就会误报 suspend=on（小屏莫名消失，问题 A），同时 dotBlocked 让圆点
+          // pointerEvents=none 点不动（问题 B）。
+          // 现做法：优先命中稳定 class `.AnXs9G_panel`（尺寸合理、在屏内、且不是
+          // 小浮层）；class hash 变了就靠「打开配置文件」按钮上溯到面板本体，并要求
+          // 本体是一块「像设置卡片的矩形」（>=420×300，且不超出整窗），以此排除下拉
+          // 菜单/浮层。多个特征同时满足才算设置真的开着。
+          // 注意：路径2 依赖 DSH 原生文案「打开配置文件」，若 DSH 改文案/去按钮，
+          // 路径2 会变成死代码（class hash 改了也兜不住）；届时按 §6.3 重校锚点。
+          const SETTINGS_PANEL_CLASS = '.AnXs9G_panel'
+          // f25/建议3：一次性诊断日志。真机排查时看 console 就能确认路径2 是否还活着。
+          let settingsHit1Logged = false
+          let settingsHit2Logged = false
+          function looksLikeSettingsCard(r) {
+            // 设置卡片是居中大卡：足够大（下限用来挡下拉/浮层），且「不超出视口」。
+            // f25/建议1：上界必须是 <= innerWidth/innerHeight（只判没超出），不能是
+            // < innerWidth-16。设置卡片接近铺满 DSH 窗口（如非最大化 1366×768、卡片按
+            // 视口高度撑开）时，老的「小于视口」上界会漏判 → settingsPanelOpen=false →
+            // 小屏不藏又压回设置（f24 bug1 回归）。而这个上界对防误判零收益：
+            // `.AnXs9G_panel` 一存在即代表设置开着，与多大无关；路径2 命中大容器也只是
+            // true（语义正确，无害）。所以放宽成「不超出视口」。
+            // 不写死 820×700，兼容不同窗口尺寸与 DSH 改版；关键是与浮层区分开。
+            // f48: 右侧边栏若复用了设置卡片的 class，它右贴边且接近满高，不是居中
+            // 的设置卡片。误判会让 onConversation() 返回 false → page-away →
+            // 圆点被隐藏（用户「开侧栏圆点就没了」的路径之一）。居中卡片不会命中
+            // 这条右 Dock 几何，f24/f25 的设置互斥保持不变。
+            if (r.right >= innerWidth - 8 && r.height >= innerHeight - 80 && r.width >= 200) return false
+            return r.width >= 420 && r.height >= 300 &&
+              r.width <= innerWidth && r.height <= innerHeight &&
+              r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth
+          }
+          // f53：100ms 缓存。tickDot 现在每帧都要问「设置开着吗」（决定圆点要不要走
+          // page-away 隐藏、要不要亮绿），而路径2 会全量扫 button 列表；60fps 下重复扫
+          // 没有意义。设置开关的观感延迟 <=100ms，用户不可感知。
+          // 判定逻辑本身一行未改，仍在本函数下方（settingsPanelOpenUncached）。
+          let settingsOpenAt = 0
+          let settingsOpenVal = false
+          function settingsPanelOpen() {
+            const now = Date.now()
+            if (now - settingsOpenAt < 100) return settingsOpenVal
+            settingsOpenAt = now
+            settingsOpenVal = settingsPanelOpenUncached()
+            return settingsOpenVal
+          }
+          function settingsPanelOpenUncached() {
+            // 1) 稳定 class 直接命中
+            for (const el of document.querySelectorAll(SETTINGS_PANEL_CLASS)) {
+              if (looksLikeSettingsCard(el.getBoundingClientRect())) {
+                if (!settingsHit1Logged) {
+                  settingsHit1Logged = true
+                  try {
+                    const r = el.getBoundingClientRect()
+                    console.debug('[dvd] settings open via class', SETTINGS_PANEL_CLASS,
+                      'className=', el.className, 'size=', Math.round(r.width) + '×' + Math.round(r.height))
+                  } catch {}
+                }
+                return true
+              }
+            }
+            // 2) class hash 变了：从「打开配置文件」按钮上溯到面板本体。
+            //    注意必须按钮自己可见、且上溯到的本体是「设置卡片尺寸」，
+            //    单纯按钮可见（比如出现在下拉菜单里）不算。
+            //    依赖 DSH 文案「打开配置文件」，改版需按 §6.3 重校。
+            const buttons = document.querySelectorAll('button, [role="button"]')
+            for (const b of buttons) {
+              if ((b.textContent || '').trim() !== '打开配置文件') continue
+              const br = b.getBoundingClientRect()
+              if (!(br.width > 0 && br.height > 0 && br.bottom > 0 && br.top < innerHeight)) continue
+              let el = b
+              while (el && el !== document.body) {
+                const r = el.getBoundingClientRect()
+                if (looksLikeSettingsCard(r)) {
+                  if (!settingsHit2Logged) {
+                    settingsHit2Logged = true
+                    try {
+                      console.debug('[dvd] settings open via button-ancestor',
+                        'className=', el.className, 'size=', Math.round(r.width) + '×' + Math.round(r.height))
+                    } catch {}
+                  }
+                  return true
+                }
+                el = el.parentElement
+              }
+            }
+            return false
+          }
+
+          // 设置卡片的矩形。宿主会把它从小屏窗口的 Region 里挖掉，视觉上就是
+          // 「设置在图层上面，小屏在后面还露着」，而不是把整块小屏隐藏。
+          // 关键：这里必须报「相对 DSH 客户区」的坐标（rel:1）。Chromium 的
+          // window.screenX/screenY 在拖窗时会滞后一帧，用它们拼出来的屏幕矩形
+          // 会让宿主把洞挖在卡片旁边，小屏边缘就像被白色截断/卡住。宿主用真实的
+          // 顶层窗口 ClientToScreen 还原屏幕坐标，洞就能精确贴住设置卡片。
+          function settingsPanelRect() {
+            const visible = (r) => r.width > 200 && r.height > 160 && r.bottom > 0 && r.top < innerHeight
+            const toLocal = (r) => ({
+              x: Math.round(r.left),
+              y: Math.round(r.top),
+              w: Math.round(r.width),
+              h: Math.round(r.height),
+              rel: 1,
+            })
+            const direct = document.querySelector('.AnXs9G_panel')
+            if (direct) {
+              const r = direct.getBoundingClientRect()
+              if (visible(r)) return toLocal(r)
+            }
+            // class hash 变了也没关系：从「打开配置文件」往上找设置卡片本体。
+            const button = Array.from(document.querySelectorAll('button, [role="button"]'))
+              .find((b) => (b.textContent || '').trim() === '打开配置文件')
+            let el = button
+            while (el && el !== document.body) {
+              const r = el.getBoundingClientRect()
+              if (visible(r) && r.width < innerWidth - 24 && r.height < innerHeight - 24) return toLocal(r)
+              el = el.parentElement
+            }
+            // 最后兜底：设置卡片固定居中，约 820×700；宁可多挖一点，也不让小屏压住设置。
+            const w = Math.min(828, innerWidth - 24)
+            const h = Math.min(704, innerHeight - 24)
+            return {
+              x: Math.round((innerWidth - w) / 2),
+              y: Math.round((innerHeight - h) / 2),
+              w: Math.round(w),
+              h: Math.round(h),
+              rel: 1,
+            }
+          }
+
+          // f24/f25：设置面板与小屏互斥 —— 只有「真正的设置卡片」打开才让小屏藏起来，
+          // 关掉就完整恢复 320×180 实时画面。大窗沿用原让位行为。
+          // f25 关键：判定从 anyDialogOpen（过宽，会误伤下拉/浮层）收紧到
+          // settingsPanelOpen（只认设置卡片本体），避免非设置场景误发生 park。
+          // panel 字段继续上报只为兼容旧宿主；新宿主不再据此给小屏挖洞。
+          let suspendOn = null
+          let suspendMode = null
+          let suspendPanel = ''
+          async function syncSuspend(force = false) {
+            const open = settingsPanelOpen()
+            const mode = (dot.status?.mode || state.status?.mode) === 'big' ? 'big' : 'mini'
+            const panel = open && mode === 'mini' ? settingsPanelRect() : null
+            const panelKey = panel ? `${panel.x},${panel.y},${panel.w},${panel.h}` : ''
+            if (!force && open === suspendOn && mode === suspendMode && panelKey === suspendPanel) return
+            suspendOn = open
+            suspendMode = mode
+            suspendPanel = panelKey
+            const want = open
+            try { await POST('dsh-virtual-desktop/suspend', { on: want, panel }) }
+            catch { suspendOn = null; suspendMode = null; suspendPanel = '' }
+          }
+          // f41/功能B：页面归属探测并进同一个 120ms 轮询（去重后才发请求），
+          // 不额外开定时器 —— 设置互斥与页面归属本来就是同一条 park 路径。
+          // 顺序很重要：先 syncPage 再 syncSuspend。关掉设置回到对话页时，
+          // 若先报 suspend=off，page-away.flag 还在盘上，宿主会继续 park 到下一轮
+          // 轮询才恢复（白多 200ms 延迟，f24/f25 调好的「关设置立刻回来」被拖慢）。
+          // 先清页面归属，两个 flag 在同一个宿主轮询里一起消失，恢复一步到位。
+          // f41/功能A：会话归属轮询。conv 变了（模型②同窗口切对话）就立刻重刷状态，
+          // 让圆点在 120ms 内从「绿/灰」变「红」或者反过来，不用等用户在别的对话里操作。
+          // 放在 syncPage 之后、syncSuspend 之前：先确定「我是哪个对话 + 这台桌面归谁」，
+          // 再决定藏不藏，避免同一轮里两个判断打架。
+          const pollTimer = setInterval(() => { syncPage(); syncConv(); syncSuspend() }, 120)
+          syncPage()
+          syncConv()
+          syncSuspend()
+
+          startDot()
+
+          /* ---------- f49: 圆点锚点诊断（只在用户主动调用时运行，不自动打日志） ----------
+             console 直接执行：__dvdDotDebug()
+             表格视图：console.table(__dvdDotDebug().moreCandidates)
+             字段逐项 try/catch，任何一项异常都不影响其它项返回。
+             只读副作用：调用 dotAnchor() 刷新一次快照（每帧本来就会跑，不改落位）。 */
+          window.__dvdDotDebug = function dvdDotDebug() {
+            const wrap = (fn, fallback) => {
+              try { return fn() } catch (error) {
+                return fallback !== undefined ? fallback : { error: String(error) }
+              }
+            }
+            const rectOut = (r) => r ? {
+              left: Math.round(r.left), top: Math.round(r.top),
+              right: Math.round(r.right), bottom: Math.round(r.bottom),
+              width: Math.round(r.width), height: Math.round(r.height)
+            } : null
+            const elOut = (el, withHtml) => {
+              if (!el) return null
+              const r = el.getBoundingClientRect()
+              const out = {
+                tagName: el.tagName || '',
+                className: typeof el.className === 'string' ? el.className.slice(0, 160) : '',
+                ariaLabel: el.getAttribute?.('aria-label') || '',
+                title: el.getAttribute?.('title') || '',
+                ariaHidden: el.getAttribute('aria-hidden'),
+                sidebarRightOpen: el.getAttribute('data-sidebar-right-open'),
+                label: cleanText(el).slice(0, 80),
+                left: Math.round(r.left),
+                rect: rectOut(r)
+              }
+              if (withHtml) out.outerHTML = String(el.outerHTML || '').slice(0, 200)
+              return out
+            }
+            // 触发一次刷新，拿到与 tickDot 同一帧逻辑下的锚点与候选集。
+            const anchorEl = wrap(() => dotAnchor(), null)
+            const snap = dotDebug || {}
+            const dockEl = wrap(() => getRightDock(), null)
+            return {
+              at: new Date().toISOString(),
+              viewport: wrap(() => ({ innerWidth, innerHeight, dpr: window.devicePixelRatio || 1 }), null),
+              dock: wrap(() => dockEl ? Object.assign({ hit: true }, elOut(dockEl, true)) : {
+                hit: false,
+                semanticPanelExists: !!document.querySelector(SIDEBAR_PANEL_SEL),
+                semanticPanelOpen: !!document.querySelector(SIDEBAR_OPEN_SEL),
+                rawPanel: elOut(document.querySelector(SIDEBAR_PANEL_SEL), true)
+              }, { error: 'dock probe failed' }),
+              convRight: snap.convRight,
+              anchor: wrap(() => elOut(anchorEl, true), null),
+              dotAnchorIsMore,
+              moreCandidates: wrap(() => (snap.moreEls || [])
+                .map((el) => elOut(el, false)).sort((a, b) => a.left - b.left), []),
+              topElsCount: (snap.topEls || []).length,
+              topElsSorted: wrap(() => (snap.topEls || [])
+                .map((el) => elOut(el, false)).sort((a, b) => a.left - b.left), []),
+              obstacles: wrap(() => topBarObstacles()
+                .map((o) => elOut(o.el, false)).sort((a, b) => a.left - b.left), []),
+              clearance: wrap(() => dotClearance(), null),
+              // f57：胶囊避让的可核对快照。下一轮真机只要 Read dot-diag.json 的 bg 段就能
+              // 确认「圆点贴的是可见胶囊左缘、净空 = clearance」，不用再猜内部节点。
+              bg: wrap(() => {
+                const hit = bgProbe.hit
+                if (!hit) return { active: dot.bgTaskActive }
+                const pillEl = (hit.pillEl && hit.pillEl.isConnected) ? hit.pillEl : hit.el
+                const pr = pillEl.getBoundingClientRect()
+                const nEl = hit.neighborEl
+                return {
+                  active: dot.bgTaskActive,
+                  hitTag: hit.el.tagName || '',
+                  hitClass: String(hit.el.className || '').slice(0, 80),
+                  hitText: cleanText(hit.el).slice(0, 40),
+                  hitRect: rectOut(hit.el.getBoundingClientRect()),
+                  pillTag: pillEl.tagName || '',
+                  pillClass: String(pillEl.className || '').slice(0, 80),
+                  pillRect: rectOut(pr),
+                  neighbor: nEl && nEl.isConnected ? {
+                    className: String(nEl.className || '').slice(0, 80),                    rect: rectOut(nEl.getBoundingClientRect())
+                  } : null,
+                  expectLeft: Math.round(pr.left - DVD_DOT_SIZE - dotClearance()),
+                  // f59/问题A：可核对的 f59 硬下限 + 是否真的触发过兜底。真机若仍跑远，
+                  // 对比 floorLeft 与 circle.rect.left 即可判断兜底是否生效。
+                  floorLeft: Math.round(pr.left - DVD_DOT_SIZE - dotClearance() - BG_FLOOR_SLACK),
+                  floorFired: dot.floorLogged === true
+                }
+              }, null),
+              circle: wrap(() => {
+                const el = dot.el
+                if (!el) return null
+                return {
+                  styleLeft: el.style.left || '', styleTop: el.style.top || '',
+                  display: el.style.display || '', rect: rectOut(el.getBoundingClientRect()),
+                  lastLeft: dot.lastLeft, lastTop: dot.lastTop,
+                  stableTarget: dot.stableTarget, bgTaskActive: dot.bgTaskActive
+                }
+              }, null),
+              finalLeft: dot.lastLeft,
+              finalTop: dot.lastTop,
+              armed: wrap(() => dotArmed(), null),
+              pageAwayOn
+            }
+          }
+
+          /* ---------- f50: 自动诊断落盘（纯只读，绝不改任何定位逻辑） ----------
+             每 2s 把 __dvdDotDebug() 的 16 字段快照 + ts 时间戳 POST 给宿主，
+             由 index.js 覆盖写到 %TEMP%\vd\dot-diag.json。用户零操作：
+             重启 DSH + 开侧栏，主理人 Read 该文件即可拿到真实 DOM 数据。
+             整段 try/catch 全包、fetch 失败静默吞掉，绝不影响插件功能。 */
+          let diagTimer = null
+          const writeDiag = () => {
+            try {
+              const snapshot = window.__dvdDotDebug()
+              if (!snapshot || typeof snapshot !== 'object') return
+              snapshot.ts = new Date().toISOString()
+              // POST 返回 Promise，显式 catch 避免未处理拒绝；同步异常由外层 try 吞掉。
+              void POST('dsh-virtual-desktop/diag', snapshot).catch(() => {})
+            } catch {}
+          }
+          diagTimer = setInterval(writeDiag, 2000)
+          writeDiag()
+
+          /* ---------- f63: 运行时 DOM 取证（__dvdSurvey） ----------
+             DSH 主界面是从远程 origin 加载的 Web 应用（asar 里没有主界面 DOM 源码），
+             静态逆向拿不到真实结构 —— 本函数在 DSH 渲染进程内直接采集「顶栏 /
+             后台任务胶囊 / 右侧栏 / 圆点自身」四段真实 DOM，经
+             POST dsh-virtual-desktop/survey 落盘 %TEMP%\vd\dom-survey.json，
+             供按真实类名精化圆点避让参数。这是长线基建：以后 DSH 改版都能复用。
+             硬约束：纯只读（不改任何元素、不触发任何点击）、一次性限量输出。
+             触发方式（三选一，可叠加）：
+               1) console / CDP 执行 window.__dvdSurvey('manual')
+               2) 「后台任务 N」胶囊首次出现 → 自动一次（surveyAuto.bg，每会话一次）
+               3) 右侧栏首次展开 → 自动一次（surveyAuto.side，每会话一次）
+             输出限量：顶栏按钮 ≤40 条、⋮ 相关 HTML 各 ≤4KB、胶囊 HTML ≤2KB、
+             祖先链 ≤8 层、侧栏候选 ≤20 条，整体 JSON < 30KB。 */
+
+          const surveyAuto = { bg: false, side: false }
+          let surveyPendingTrigger = ''
+          let surveyTimer = null
+
+          // 排程一次 dump：400ms 后执行（等入场动画/布局稳定，rect 才有判读价值）。
+          // 排程期间重复触发只更新 trigger 标记，不叠加定时器、不重复采集。
+          function queueSurvey(trigger) {
+            surveyPendingTrigger = trigger
+            if (surveyTimer) return
+            surveyTimer = setTimeout(() => {
+              surveyTimer = null
+              try { void __dvdSurveyRun(surveyPendingTrigger || 'auto') } catch {}
+            }, 400)
+          }
+
+          function __dvdSurveyRun(trigger) {
+            try {
+              // 通用小工具：rect 取整、元素摘要、祖先链（只读）
+              const rectOut = (r) => ({
+                left: Math.round(r.left), top: Math.round(r.top),
+                right: Math.round(r.right), bottom: Math.round(r.bottom),
+                width: Math.round(r.width), height: Math.round(r.height),
+              })
+              const brief = (el, textLen = 20) => {
+                if (!el || el.nodeType !== 1) return null
+                const r = el.getBoundingClientRect()
+                return {
+                  tag: el.tagName || '',
+                  cls: typeof el.className === 'string' ? el.className.slice(0, 160) : '',
+                  aria: el.getAttribute?.('aria-label') || '',
+                  title: el.getAttribute?.('title') || '',
+                  text: cleanText(el).slice(0, textLen),
+                  rect: rectOut(r),
+                }
+              }
+              const chainOf = (el, depth) => {
+                const chain = []
+                let cur = el?.parentElement
+                for (let i = 0; i < depth && cur && cur !== document.body; i += 1) {
+                  chain.push({
+                    tag: cur.tagName || '',
+                    cls: typeof cur.className === 'string' ? cur.className.slice(0, 160) : '',
+                    rect: rectOut(cur.getBoundingClientRect()),
+                  })
+                  cur = cur.parentElement
+                }
+                return chain
+              }
+
+              // ① 顶栏：与 dotAnchor 同一采样带（top<110、对话区内、排除圆点/侧栏）
+              const dock = getRightDock()
+              const convRight = dock ? dock.getBoundingClientRect().left - 2 : innerWidth
+              const topRaw = [...document.querySelectorAll('button, [role="button"], [aria-label], [title]')]
+                .filter((el) => {
+                  if (el === dot.el || el === dot.tip) return false
+                  if (el.closest?.('[data-dvd-dot], .dvd-tip')) return false
+                  if (dock && (el === dock || dock.contains?.(el))) return false
+                  if (!isVisiblePageEl(el)) return false
+                  const r = el.getBoundingClientRect()
+                  return r.top >= 0 && r.top < 110 && r.right <= convRight + 2 &&
+                    r.width >= 12 && r.height >= 12
+                })
+              const row = topRaw.slice(0, 40).map((el) => brief(el))
+              // ⋮（更多操作）：文案路径优先，几何兜底取最靠右
+              const sized = (el) => {
+                const r = el.getBoundingClientRect()
+                return r.width <= 64 && r.height <= 48 && r.right > innerWidth * 0.3
+              }
+              const moreEl =
+                topRaw.filter((el) => MORE_LABEL_RE.test(anchorLabel(el))).filter(sized)
+                  .sort((a, b) => b.getBoundingClientRect().left - a.getBoundingClientRect().left)[0] ||
+                topRaw.filter(sized)
+                  .sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0] ||
+                null
+              const more = moreEl ? {
+                self: brief(moreEl),
+                parentHtml: String(moreEl.parentElement?.outerHTML || '').slice(0, 4096),
+                grandHtml: String(moreEl.parentElement?.parentElement?.outerHTML || '').slice(0, 4096),
+                ancestors: chainOf(moreEl, 3),
+              } : null
+
+              // ② 「后台任务 N」胶囊：可见本体 outerHTML + 祖先链 class+rect
+              const hit = (bgProbe.hit && bgProbe.hit.el?.isConnected) ? bgProbe.hit : probeBgTask()
+              let bgTask
+              if (!hit) {
+                bgTask = { found: false, active: dot.bgTaskActive }
+              } else {
+                const pillEl = (hit.pillEl && hit.pillEl.isConnected) ? hit.pillEl : bgPillOf(hit.el)
+                bgTask = {
+                  found: true,
+                  active: dot.bgTaskActive,
+                  hitEl: brief(hit.el),
+                  pill: {
+                    ...brief(pillEl, 40),
+                    html: String(pillEl?.outerHTML || '').slice(0, 2048),
+                  },
+                  ancestors: chainOf(pillEl, 8),
+                  neighbor: hit.neighborEl && hit.neighborEl.isConnected ? brief(hit.neighborEl) : null,
+                }
+              }
+
+              // ③ 右侧栏：语义面板开态/关态 + 侧栏相关候选按钮（▯）特征
+              const panelEl = document.querySelector(SIDEBAR_PANEL_SEL)
+              const openEl = document.querySelector(SIDEBAR_OPEN_SEL)
+              const toggles = []
+              for (const el of document.querySelectorAll('button, [role="button"], [aria-label], [title]')) {
+                if (toggles.length >= 20) break
+                if (el === dot.el || el === dot.tip) continue
+                if (el.closest?.('[data-dvd-dot], .dvd-tip')) continue
+                const label = anchorLabel(el)
+                const ds = [...(el.attributes || [])]
+                  .filter((a) => String(a.name).indexOf('data-sidebar-right') === 0)
+                  .map((a) => a.name + '=' + a.value)
+                const r = el.getBoundingClientRect()
+                if (!SIDE_DOCK_LABEL_RE.test(label) && ds.length === 0) continue
+                if (r.width === 0 && r.height === 0 && ds.length === 0) continue
+                toggles.push({ ...brief(el), dataSidebar: ds, visible: isVisiblePageEl(el) })
+              }
+              const sidebar = {
+                semanticPanelExists: !!panelEl,
+                semanticOpen: !!openEl,
+                panel: openEl ? brief(openEl, 0) : null,
+                panelAttrs: panelEl
+                  ? [...panelEl.attributes].map((a) => a.name + '=' + a.value).slice(0, 12)
+                  : [],
+                toggles,
+              }
+
+              // ④ 圆点自身状态 + 布局剧变守门员当前值
+              const dotSection = {
+                exists: !!dot.el,
+                styleLeft: dot.el?.style.left || '',
+                styleTop: dot.el?.style.top || '',
+                display: dot.el?.style.display || '',
+                lastLeft: dot.lastLeft,
+                lastTop: dot.lastTop,
+                bgTaskActive: dot.bgTaskActive,
+                stableTarget: dot.stableTarget,
+                armed: dotArmed(),
+                layoutSuppressMsLeft: Math.max(0, layoutGuard.suppressUntil - Date.now()),
+                rect: dot.el ? rectOut(dot.el.getBoundingClientRect()) : null,
+              }
+
+              const payload = {
+                ts: new Date().toISOString(),
+                trigger,
+                viewport: { w: innerWidth, h: innerHeight, dpr: window.devicePixelRatio || 1 },
+                hash: String(window.location.hash || ''),
+                title: document.title,
+                pageAwayOn,
+                settingsOpen: settingsPanelOpen(),
+                topbar: { row, more },
+                bgTask,
+                sidebar,
+                dot: dotSection,
+              }
+              try {
+                console.debug('[dvd] f63 survey done trigger=' + trigger +
+                  ' → %TEMP%\\vd\\dom-survey.json (row=' + row.length +
+                  ', bgFound=' + !!bgTask.found + ', sideOpen=' + sidebar.semanticOpen + ')')
+              } catch {}
+              void POST('dsh-virtual-desktop/survey', payload).catch(() => {})
+              return payload
+            } catch (error) {
+              try { console.debug('[dvd] f63 survey failed: ' + String(error)) } catch {}
+              return { error: String(error) }
+            }
+          }
+
+          // console / CDP 入口：window.__dvdSurvey('manual')。返回 payload 摘要，
+          // 同时落盘；任何异常不影响其它功能。
+          window.__dvdSurvey = function dvdSurvey(trigger) {
+            return __dvdSurveyRun(typeof trigger === 'string' && trigger ? trigger : 'manual')
+          }
+
+          const cleanup = () => {
+            observer.disconnect()
+            stopTimers()
+            stopDot()
+            clearInterval(pollTimer)
+            if (diagTimer) clearInterval(diagTimer)
+            if (surveyTimer) { clearTimeout(surveyTimer); surveyTimer = null }
+            document.removeEventListener('click', onDocumentClick, true)
+            state.button?.remove()
+            resetAll()
+            document.getElementById(STYLE_ID)?.remove()
+            if (window[SINGLETON] === cleanup) window[SINGLETON] = null
+          }
+          window[SINGLETON] = cleanup
+          return cleanup
+        }, 'dsh-virtual-desktop: settings section')
+      },
+    }
+  },
+})
+
+
+
