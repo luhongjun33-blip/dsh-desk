@@ -1,21 +1,35 @@
 # DSH Virtual Desktop Pro
 
-这是基于 [Jackson-118/dsh-virtual-desktop](https://github.com/Jackson-118/dsh-virtual-desktop) 的独立增强分支仓库。
+这是面向 DSH Desktop 的 Windows 虚拟桌面插件开发分支，基于上游 MIT 项目 [Jackson-118/dsh-virtual-desktop](https://github.com/Jackson-118/dsh-virtual-desktop)。
 
-## 当前状态
+## 可视化功能
 
-- 已导入上游 JavaScript 主程序、客户端界面、语言文件、补丁配置、变更记录、披露说明和 MIT 许可证。
-- 当前版本标记为 0.1.0（开发中），不是可安装发行版。
-- **重要：上游依赖的 Windows 辅助程序尚未放入本仓库**，包括 `tools/dsvd.exe`、`tools/guestkey.exe`、`tools/credwpf.exe`、`tools/layout.exe` 及其资源文件。缺少这些文件时插件无法完整运行。
-- 上游代码会调用 Windows 子会话和 RDP 能力；目标环境为 Windows 10/11 x64，DSH 0.3.0-rc.2。
+- 在 DSH 对话区域内显示 Windows 子会话的实时桌面画面，可切换小窗/大窗并隐藏。
+- 提供「设置 → 虚拟桌面」可视化设置页，可调整画质、进程优先级、窗口模式和分辨率。
+- 支持虚拟鼠标动画，以及截图、移动、点击、拖拽、滚动、文本输入、组合键等 `vd_*` 自动化工具。
+- 自动化操作通过 Windows 子会话执行，设计目标是与主桌面输入隔离。
 
-## 下一步
+## 已导入内容
 
-1. 从上游 MIT 项目核验并导入所需的辅助程序源码与构建脚本。
-2. 在 Windows x64 环境构建辅助程序并进行安全检查。
-3. 完成安装、登录、连接、自动化工具和主桌面隔离测试。
-4. 通过测试后再打版本标签和发布。
+- DSH 插件宿主逻辑：`index.js`
+- DSH 可视化客户端：`client.js`
+- Windows 辅助程序及源码：`tools/dsvd.exe`、`tools/guestkey.exe`、`tools/credwpf.exe`、`tools/layout.exe` 和对应 C# 源码
+- 六种虚拟鼠标光标、图标、语言文件、安装截图、构建修复脚本、变更记录及 MIT 许可证
+
+## 兼容性与限制
+
+- 目标版本：DSH Desktop 0.3.0-rc.2（上游声明兼容 DSH >=0.2.3 且 <0.4.0）。
+- 目标系统：Windows 10/11 x64；建议专业版或企业版，并启用 Windows 远程桌面服务。
+- Node.js 运行时要求：>=20.18。
+- 需要注意：仓库包含从上游导入的预编译 Windows 辅助程序；本次只完成文件导入和仓库结构整理，**尚未在你的 Windows 电脑上完成安装、签名/杀毒检查、子会话连接及主桌面隔离实测**。因此当前仍是开发验证版本，不要安装到日常环境。
+
+## 开发原则
+
+1. 优先在虚拟桌面子会话内完成 AI 的观察和操作。
+2. 不允许在虚拟桌面工具失败时静默回退到真实桌面自动化。
+3. 只有用户明确要求并确认后，才考虑在真实桌面执行操作。
+4. 任何发布前都要验证断开连接、异常退出、会话清理和多对话占用锁。
 
 ## 上游与许可
 
-上游项目及原作者：Jackson-118。原有文件保留其版权与 MIT 许可声明；本仓库不代表 DSH、DeepSeek 或 Microsoft 官方项目。
+原始实现及其版权归上游作者所有。上游项目采用 MIT 许可证；本分支保留上游许可证、版权声明和披露文件。本项目与 DeepSeek、DSH、Microsoft 均无官方关联。
