@@ -1,0 +1,23 @@
+# Dual-Use Disclosure
+
+Package: `@manbaout-08/dsh-virtual-desktop`
+
+This package is declared as dual-use under the npm Dual-Use Content Policy. It is a legitimate Windows desktop-automation plugin for DSH (DeepSeek Harness), and some of its capabilities resemble functionality commonly found in security and automation tooling.
+
+## Dual-use functionality
+
+- Opens a separate Windows desktop in a local child session and embeds it inside the DSH interface as a small or resizable window.
+- Registers opt-in `vd_*` tools that allow the user's AI agent to take screenshots and send mouse, drag, scroll, keyboard, text, and hotkey input **only to that virtual desktop**.
+- Ships small C# helper executables (`tools/dsvd.exe`, `tools/guestkey.exe`, `tools/credwpf.exe`, `tools/layout.exe`) whose full `.cs` sources are included in this package and in the public repository. They use Windows desktop/session APIs, `SendInput`, a scheduled task to launch the guest helper inside the child session, and a local WPF/CredSSP credential prompt for logging into the local child session.
+- Supports up to five concurrent virtual cursors so multi-step operations are visible inside the virtual desktop.
+
+## Intended legitimate use
+
+- Local desktop automation, accessibility, and UI testing workflows explicitly initiated by the user in DSH.
+- The plugin is opt-in and only acts when installed and opened by the user.
+- The package has no install scripts, no obfuscated code, no downloader or remote-code execution, no telemetry, and no network exfiltration. Credentials entered in the child-session prompt are used only for the local Windows logon and remain on the machine.
+
+## Source and verification
+
+- Repository: https://github.com/Jackson-118/dsh-virtual-desktop
+- All helper executable sources are shipped as `tools/*.cs` and are available in the public repository.
