@@ -397,7 +397,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
           function placeOverlay() {
             const panel = findPanel()
             if (!panel || !state.overlay) return
-            const options = panel.querySelector(OPTIONS_SELECTOR)            if (!options) return
+            const options = panel.querySelector(OPTIONS_SELECTOR)
+            if (!options) return
             const rect = options.getBoundingClientRect()
             const style = state.overlay.style
             style.left = Math.round(rect.left) + 'px'
@@ -796,7 +797,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
             state.panel = null
           }
 
-          function startTimers() {            if (!state.pollTimer) {
+          function startTimers() {
+            if (!state.pollTimer) {
               const tick = async () => {
                 if (!state.open) { state.pollTimer = null; return }
                 await refresh()
@@ -1195,7 +1197,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
           // 上没生效（client.js 未重启 / 标签 textContent 带图标字符等原因），
           // 所以 f44 不再只靠「找到标签」：另加几何避让兜底（见 avoidTopBarOverlap）。
           const BG_TOP_BAND = 110                   // 标签探测带：视口 top 0~110px
-          const TOP_AVOID_BAND = 100                // 几何兜底带：视口 top 0~100px          const AVOID_MAX_STEPS = 3                 // 最多连续左挪 3 次
+          const TOP_AVOID_BAND = 100                // 几何兜底带：视口 top 0~100px
+          const AVOID_MAX_STEPS = 3                 // 最多连续左挪 3 次
           const BG_ROW_TOL = 20                     // 左邻判定用「标签自己那排」的容差
           /* f57：用户截图反馈「圆点离『后台任务 1』胶囊太远」（实测圆点右缘与胶囊左缘
              差了约 66px，不是净空 10px）。原因是目标几何取错了对象 + 避让抓了大容器：
@@ -1594,7 +1597,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
             if (!button) {
               button = document.createElement('button')
               button.type = 'button'
-              button.className = 'dvd-dot'              button.dataset.dvdDot = '1'
+              button.className = 'dvd-dot'
+              button.dataset.dvdDot = '1'
               button.dataset.state = 'off'
               button.dataset.appear = 'in'
               button.setAttribute('aria-label', '虚拟桌面')
@@ -1993,7 +1997,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
               dot.frame = 0
               if (dot.timer) clearInterval(dot.timer)
               dot.timer = null
-              return            }
+              return
+            }
             dot.frame = requestAnimationFrame(tickDot)
             // f41/功能B：不在对话页时圆点也不该出现 —— 头部锚点有可能在插件市场/
             // 自动化任务页依然残留（同一套顶栏），光靠 anchor 的尺寸判不出来。
@@ -2392,7 +2397,8 @@ button[data-dvd-entry="1"].dvd-nav-on{background:#ebeff4!important}
                   pillClass: String(pillEl.className || '').slice(0, 80),
                   pillRect: rectOut(pr),
                   neighbor: nEl && nEl.isConnected ? {
-                    className: String(nEl.className || '').slice(0, 80),                    rect: rectOut(nEl.getBoundingClientRect())
+                    className: String(nEl.className || '').slice(0, 80),
+                    rect: rectOut(nEl.getBoundingClientRect())
                   } : null,
                   expectLeft: Math.round(pr.left - DVD_DOT_SIZE - dotClearance()),
                   // f59/问题A：可核对的 f59 硬下限 + 是否真的触发过兜底。真机若仍跑远，

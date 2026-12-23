@@ -1,56 +1,46 @@
 {
-  "name": "@manbaout-08/dsh-virtual-desktop",
-  "version": "0.1.0",
-  "description": "DSH Windows virtual desktop plugin fork with isolated child-session desktop and visual automation",
+  "name": "dsh-virtual-desktop-pro",
+  "version": "0.2.0-beta.1",
+  "private": true,
+  "description": "本机 Windows 子桌面，手动接管和经授权的文件夹、Word、Excel、PowerPoint 协作。/vdp 打开预览。",
   "type": "module",
-  "main": "index.js",
+  "main": "./pro/index.js",
+  "exports": {
+    ".": "./pro/index.js",
+    "./package.json": "./package.json"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/luhongjun33-blip/dsh-virtual-desktop-pro.git"
   },
-  "homepage": "https://github.com/luhongjun33-blip/dsh-virtual-desktop-pro#readme",
   "files": [
-    "index.js",
-    "client.js",
+    "pro/*.js",
+    "pro/native/*.cs",
+    "pro/bin/DesktopPro.exe",
     "cordis.patch.yml",
-    "tools/**",
-    "locale/**",
+    "LICENSE",
     "README.md",
-    "CHANGELOG.md",
-    "DISCLOSURE",
-    "LICENSE"
+    "docs/PRO.md"
+  ],
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
   ],
   "engines": {
-    "dsh": ">=0.2.3 <0.4.0",
-    "node": ">=20.18"
-  },
-  "peerDependencies": {
-    "@deepseek-ai/dsh-tools": ">=0.2.3 <0.4.0"
-  },
-  "devDependencies": {
-    "@deepseek-ai/dsh-tools": ">=0.2.3 <0.4.0"
+    "node": ">=20.18",
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "immediately": true
-    },
-    "compatibility": {
-      "dsh": ">=0.2.3 <0.4.0",
-      "profiles": [
-        "desktop"
-      ],
-      "node": ">=20.18"
     }
   },
-  "bugs": {
-    "url": "https://github.com/luhongjun33-blip/dsh-virtual-desktop-pro/issues"
-  },
   "scripts": {
-    "check": "node --check index.js && node --check client.js"
+    "build": "node pro/build.js",
+    "check": "node --check pro/index.js && node --check pro/bridge.js && node --check pro/build.js && node --test test/desktop.test.js && node pro/build.js --verify",
+    "test": "node --test test/desktop.test.js"
   }
 }
