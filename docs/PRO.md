@@ -32,15 +32,15 @@
 
 ## 验证方式
 
-在 Windows x64 和 Node 20.18 以上版本运行 `npm run check`，无需安装第三方 npm 包。检查新入口以及仓库保留的旧 JS 语法、工具输入、对话归属、配对状态、超时、相对路径、测试文档读取和 C# 编译。原生自检仅在一次性测试目录写入样例。
+独立源码检查可在 Windows x64 和 Node 20.18 以上版本运行 `npm run check`，无需安装第三方 npm 包。检查新入口以及仓库保留的旧 JS 语法、工具输入、对话归属、配对状态、超时、相对路径、测试文档读取和 C# 编译。原生自检仅在一次性测试目录写入样例。
 
 可选检查
 
 - `node pro/build.js --probe` 只初始化控件、读回本地模式和 Windows 开关，不发起连接。返回的 `connected` 应为 false。
 - `python test/office-fixtures.py` 使用已安装的 python-docx、openpyxl、python-pptx 生成各类文档并验证读取。不会启动 Office。
-- 在当前进程中设置 `DSH_ASAR` 指向本机 DSH 的 app.asar，开启 `ELECTRON_RUN_AS_NODE=1`，用 DSH 桌面程序的 `--expose-internals` 参数运行 `test/cordis.mjs --window`。使用隔离的 Cordis 上下文和模拟系统提示服务，测试启动未连接的窗口、拒绝未配对请求以及卸载。不要复制覆盖现有 profile。
+- 在 DSH Desktop 0.4.0-rc.2 中验证时，在当前进程中设置 `DSH_ASAR` 指向本机 DSH 的 app.asar，开启 `ELECTRON_RUN_AS_NODE=1`，用 DSH 桌面程序的 `--expose-internals` 参数运行 `test/cordis.mjs --window`。使用隔离的 Cordis 上下文和模拟系统提示服务，测试启动未连接的窗口、拒绝未配对请求以及卸载。不要复制覆盖现有 profile。
 
-用 `test/cordis.mjs --window` 可以在模拟用户消息下验证自动打开、切换空闲对话、放大、工具事件和未连接拒绝。另可手动检查收起、置顶、切换缩放比例、并行工具状态，确认其他对话不显示。
+`test/cordis.mjs` 使用 DSH 自带的版本检查器和独立的临时配置验证插件加载，无需豁免版本检查。它会通过工具调度器执行 `vdp_status`。加上 `--window` 可模拟用户消息并调度本地测试工具，验证自动打开、切换空闲对话、放大、工具事件和未连接拒绝。另可手动检查收起、置顶、切换缩放比例、并行工具状态，确认其他对话不显示。
 
 ## 仍需真实登录的验收
 
