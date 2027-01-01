@@ -21,8 +21,9 @@ try{
   const call=rawInput=>cmd.handler({agent,rawInput,signal:new AbortController().signal})
   assert.match((await call(' status')).text,/未打开/)
   if(process.argv.includes('--window')){
-    const r=await call('')
-    assert.equal(r.kind,'success',r.text)
+    const step=agent=>c.waterfall('agent/pre-step',{agent,signal:new AbortController().signal},
+      async()=>({kind:'enter',messages:[{source:{kind:'user'}}]}))
+    await step(agent)
     const current=await c.get('tools').get('vdp_status').execute({},{agent})
     assert.equal(current.connected,false)
     assert.equal(current.mini,true)
@@ -39,6 +40,16 @@ try{
     await assert.rejects(c.get('tools').get('vdp_folder').execute({action:'list'},{agent}),/子桌面/)
     assert.match((await call(' pause')).text,/手动控制/)
     console.log('unconnected controls denied')
+    c.emit('agent/status',{agent,status:'idle'})
+    const second={session:{id:'second'}}
+    await step(second)
+    const agentStatus=()=>c.get('tools').get('vdp_status').execute({},{agent:second})
+    for(let i=0;i<40;i++){
+      try{await agentStatus();break}catch{await new Promise(resolve=>setTimeout(resolve,50))}
+    }
+    assert.equal((await agentStatus()).connected,false)
+    await assert.rejects(status(),/其他对话/)
+    console.log('automatic opening and idle conversation switch verified')
   }
 } finally {
   await f.dispose()

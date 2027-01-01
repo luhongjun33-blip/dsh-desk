@@ -67,9 +67,15 @@ sealed class ActivityBoard:Control {
         item.Ended=DateTime.Now;item.State=state;
         items.Remove(item);items.Insert(0,item);Invalidate();
     }
+    internal bool InTurn {get;private set;}
+    internal void ClearConversation(){
+        InTurn=false;items.Clear();Invalidate();
+    }
     internal void Observe(Map m){
         string key="tool-"+m.S("token"),tool=m.S("tool");
         switch(m.S("phase")){
+            case "turn":case "idle":
+                InTurn=m.S("phase")=="turn";Invalidate();break;
             case "start":Start(key,Activity.Label(tool),tool);break;
             case "done":Finish(key,"已完成");break;
             case "failed":Finish(key,"失败");break;
@@ -124,9 +130,9 @@ sealed class ActivityBoard:Control {
                 g.DrawLine(p,42+i*6,42-dy,42+i*6,42+dy);
             }
         }
-        Line(g,current==null?"等待 DSH 操作":current.Title,76,15,270,19,Ink,true);
-        Line(g,current==null?"在当前对话发送任务，工具活动会显示在这里":current.Detail,76,42,current==null?368:268,13,Muted);
-        Line(g,current==null?"已就绪":current.State,337,14,107,14,tone,true,true);
+        Line(g,current==null?(InTurn?"DSH 正在处理":"等待 DSH 操作"):current.Title,76,15,270,19,Ink,true);
+        Line(g,current==null?(InTurn?"使用工具时，进度会自动显示在这里":"在当前对话发送任务，工具活动会显示在这里"):current.Detail,76,42,current==null?368:268,13,Muted);
+        Line(g,current==null?(InTurn?"进行中":"已就绪"):current.State,337,14,107,14,tone,true,true);
         if(current!=null)Line(g,current.Duration,352,41,92,13,Muted,false,true);
         using(var p=new Pen(Color.FromArgb(220,230,247)))g.DrawLine(p,20,81,444,81);
         Line(g,"最近操作",20,90,160,13,Muted,true);

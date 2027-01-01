@@ -5,21 +5,25 @@ import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {command,register} from '../pro/index.js'
 
-function mock(){
+function mock({ready=Promise.resolve(),followed=true}={}){
   const tools=new Map(),events=[]
-  let observe,dispose,handler,launches=0
-  const ctx={on:(event,fn)=>{assert.equal(event,'tools/execute');observe=fn},commands:{register:c=>{handler=c.handler}},tools:{register:x=>tools.set(x.name,x)},effect:init=>{dispose=init()}}
+  let dispose,handler,launches=0,pane
+  const hooks={}
+  const ctx={on:(event,fn)=>{hooks[event]=fn},commands:{register:c=>{handler=c.handler}},tools:{register:x=>tools.set(x.name,x)},effect:init=>{dispose=init()}}
   register(ctx,clear=>{
     launches++
-    const pane={activity:(...args)=>events.push(args),ready:Promise.resolve(),close:()=>clear(pane),async request(op,data){events.push([op,data]);return {ok:true}}}
+    pane={activity:(...args)=>events.push(args),ready,close(){clear(this)},async request(op,data){events.push([op,data]);return {ok:true,followed}}}
     return pane
   })
   const create=id=>({session:{id}})
   const cmd=(rawInput='',session='one')=>handler({agent:create(session),rawInput})
   const run=(name,args={},session='one',signal=new AbortController().signal)=>tools.get('vdp_'+name).execute(args,{agent:create(session),signal})
-  return {observe,count:()=>launches,events,cmd,run,dispose,tools}
+  const step=(id='one',source='user',kind='enter',signal)=>hooks['agent/pre-step']({agent:create(id),signal},
+    async()=>({kind,messages:[{source:{kind:source}}]}))
+  const idle=(id='one')=>hooks['agent/status']({agent:create(id),status:'idle'})
+  return {step,idle,close:()=>pane.close(),observe:hooks['tools/execute'],count:()=>launches,events,cmd,run,dispose,tools}
 }
-test('manual startup, one owner, no opening by model',async()=>{
+test('manual startup and isolation, model status checks do not open windows',async()=>{
   const f=mock()
   assert.equal(f.tools.size,7)
   assert.equal((await f.run('status')).connected,false)
@@ -96,4 +100,59 @@ test('observer is scoped, excludes payloads, preserves success, errors and cance
   await f.observe({...exec,signal:AbortSignal.abort()},()=>value)
   assert.deepEqual(f.events,[['1','read','start'],['1','read','done'],['2','read','start'],['2','read','failed'],
     ['3','read','start'],['3','read','failed'],['4','read','start'],['4','read','cancelled']])
+})
+
+test('accepted user turns open one preview without commands, closing lasts until next turn',async()=>{
+  const f=mock()
+  await f.step('one','notice')
+  await f.step('one','user','reject')
+  await f.step('one','user','enter',AbortSignal.abort())
+  assert.equal(f.count(),0)
+  await f.step()
+  await f.step()
+  assert.equal(f.count(),1)
+  const exec={agent:{session:{id:'one'}},name:'read'}
+  await f.observe(exec,()=>({}))
+  assert.deepEqual(f.events.slice(-2),[['1','read','start'],['1','read','done']])
+  f.close()
+  await f.step('one','tool')
+  await f.observe(exec,()=>({}))
+  assert.equal(f.count(),1)
+  await f.step()
+  assert.equal(f.count(),2)
+  f.dispose()
+  await f.step()
+  assert.equal(f.count(),2)
+})
+test('startup neither delays a short tool nor drops its events',async()=>{
+  let release
+  const f=mock({ready:new Promise(resolve=>{release=resolve})})
+  await f.step()
+  assert.equal(await f.observe({agent:{session:{id:'one'}},name:'read'},()=>42),42)
+  f.idle()
+  assert.deepEqual(f.events,[])
+  release()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(f.events,[['','','turn'],['1','read','start'],['1','read','done'],['','','idle']])
+})
+test('startup failure leaves the user turn and tool result intact',async()=>{
+  const f=mock({ready:Promise.reject(Error('no host'))})
+  assert.equal((await f.step()).kind,'enter')
+  assert.equal(await f.observe({agent:{session:{id:'one'}},name:'read'},()=>42),42)
+  assert.equal((await f.run('status')).connected,false)
+})
+test('follow only after idle and host approval, never move a connected workspace',async()=>{
+  for(const followed of [true,false]){
+    const f=mock({followed})
+    await f.step()
+    await f.step('two')
+    assert.equal(f.events.some(([op])=>op==='follow'),false)
+    f.idle()
+    await f.step('two')
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(f.events.filter(([op])=>op==='follow').length,1)
+    assert.equal((await f.cmd('status','two')).kind,followed?'success':'error')
+    assert.equal((await f.cmd('status','one')).kind,followed?'error':'success')
+    assert.equal(f.count(),1)
+  }
 })

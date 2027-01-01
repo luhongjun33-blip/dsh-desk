@@ -46,17 +46,68 @@ const output={
   render:(_,result)=>[{type:'text',text:JSON.stringify(result)}]
 }
 export function register(ctx,create=closed=>new WindowBridge(closed)) {
-  let owner, sequence=0
+  let owner, sequence=0, disposed=false
+  function open(id,automatic){
+    const view=create(v=>{if(owner?.view===v)owner=undefined})
+    const slot=owner={id,view,automatic,running:false}
+    view.ready.catch(()=>{if(owner===slot)owner=undefined})
+    return slot
+  }
+  // Only an idle, unconnected automatic preview may follow a new user turn.
+  // The host checks for a live/connecting desktop before clearing old activity.
+  function preview(id){
+    if(!owner)return open(id,true)
+    const slot=owner
+    if(slot.id===id||slot.following?.id===id)return slot
+    if(!slot.automatic||slot.running||slot.following)return
+    const ready=slot.view.request('follow').then(result=>{
+      if(result?.followed)slot.id=id
+    }).catch(()=>{}).finally(()=>{
+      slot.following=undefined
+      if(slot.id!==id)slot.running=false
+    })
+    slot.following={id,ready}
+    return slot
+  }
+  function send(slot,id,token,tool,phase){
+    // Queue even very short calls behind startup without delaying the agent.
+    const ready=slot.following?.ready??slot.view.ready
+    ready.then(()=>{
+      if(slot===owner&&!slot.following&&slot.id===id)
+        slot.view.activity(token,tool,phase)
+    }).catch(()=>{})
+  }
+  ctx.on('agent/pre-step',async ({agent,signal},next)=>{
+    const decision=await next()
+    const id=agent?.session?.id
+    if(!disposed&&typeof id==='string'&&id&&!signal?.aborted&&decision?.kind==='enter'
+        &&decision.messages?.some(m=>m.source?.kind==='user')){
+      try{
+        const slot=preview(id)
+        if(slot){
+          slot.running=true
+          send(slot,id,'','','turn')
+        }
+      }catch{} // A missing window must not block a conversation.
+    }
+    return decision
+  })
+  ctx.on('agent/status',({agent,status})=>{
+    const id=agent?.session?.id
+    if(status==='idle'&&owner&&id===(owner.following?.id??owner.id)){
+      owner.running=false
+      send(owner,id,'','','idle')
+    }
+  })
   // Forward only the tool identifier for this conversation. The observer must
   // never change a tool's result or hold up dispatch while the window starts.
   ctx.on('tools/execute',async (exec,next)=>{
-    const view=owner?.view
-    if(!view||exec.agent?.session?.id!==owner.id||typeof exec.name!=='string'||exec.name.startsWith('vdp_'))return next()
+    const slot=owner,id=exec.agent?.session?.id
+    if(!slot||id!==(slot.following?.id??slot.id)||typeof exec.name!=='string'||exec.name.startsWith('vdp_'))return next()
     const token=String(++sequence)
     const tool=/^[a-zA-Z0-9_.:-]{1,80}$/.test(exec.name)?exec.name:'other'
     function notify(phase){
-      if(view!==owner?.view)return
-      try{view.activity(token,tool,phase)}catch{}
+      send(slot,id,token,tool,phase)
     }
     notify('start')
     let phase='failed'
@@ -68,6 +119,7 @@ export function register(ctx,create=closed=>new WindowBridge(closed)) {
   })
   function active(id){
     if(!owner)throw Error('请用户先在对话内输入 /vdp，并在工作桌面中连接、配对、授权。')
+    if(owner.following)throw Error('小桌面正在切换对话，请稍后再试。')
     if(owner.id!==id)throw Error('桌面属于其他对话。不得共用。')
     return owner.view
   }
@@ -77,15 +129,14 @@ export function register(ctx,create=closed=>new WindowBridge(closed)) {
     async handler({agent,rawInput='',signal}){
       try {
         const action=rawInput.trim().toLowerCase()||'show'
-        if(action==='help')return {kind:'success',text:'/vdp 打开当前对话的小桌面，/vdp mini 置顶，/vdp expand 放大。要查看 Windows 画面，点击连接本机。在新桌面内按「面板路径」提示打开面板，选定工作文件夹，再点击「交给 AI」。/vdp pause 仅接管子桌面。'}
+        if(action==='help')return {kind:'success',text:'发送任务时小桌面自动打开。/vdp 手动显示，/vdp mini 置顶，/vdp expand 放大。要查看 Windows 画面，点击连接本机。在新桌面内按「面板路径」提示打开面板，选定工作文件夹，再点击「交给 AI」。/vdp pause 仅接管子桌面。'}
         if(!['show','mini','expand','pause','status'].includes(action))throw Error('可用 /vdp、/vdp mini、/vdp expand、/vdp pause、/vdp status、/vdp help。')
         const id=key(agent)
         signal?.throwIfAborted()
         if(!owner){
           if(['status','pause'].includes(action))return {kind:'success',text:'工作桌面未打开。'}
-          const view=create(v=>{if(owner?.view===v)owner=undefined})
-          owner={id,view}
-          try{await view.ready}catch(e){if(owner?.view===view)owner=undefined;throw e}
+          const {view}=open(id,false)
+          await view.ready
           if(action==='expand')await view.request(action,{},signal)
           return {kind:'success',text:'已打开 DSH 小桌面，显示本对话的工具名称和状态。要查看 Windows 画面，请点击「连接本机」。尚未授权子桌面。'}
         }
@@ -109,7 +160,7 @@ export function register(ctx,create=closed=>new WindowBridge(closed)) {
       }
     })
   }
-  ctx.effect(()=>()=>{owner?.view.close();owner=undefined},'virtual-desktop-pro.window')
+  ctx.effect(()=>()=>{disposed=true;owner?.view.close();owner=undefined},'virtual-desktop-pro.window')
 }
 export function apply(ctx){register(ctx)}
 export default {name,inject,apply}

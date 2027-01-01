@@ -1,8 +1,8 @@
 {
   "name": "dsh-virtual-desktop-pro",
-  "version": "0.2.0-beta.2",
+  "version": "0.2.0-beta.3",
   "private": true,
-  "description": "当前对话工具活动小窗、本机 Windows 子桌面，手动接管和经授权的文件夹、Word、Excel、PowerPoint 协作。/vdp 打开预览。",
+  "description": "当前对话工具活动小窗、本机 Windows 子桌面，手动接管和经授权的文件夹、Word、Excel、PowerPoint 协作。发送任务自动打开预览。",
   "type": "module",
   "main": "./pro/index.js",
   "exports": {

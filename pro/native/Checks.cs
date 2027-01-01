@@ -13,6 +13,8 @@ static class Checks {
     }
     internal static void Run(){
         using(var board=new ActivityBoard()){
+            board.Observe(new Map{{"phase","turn"}});
+            Require(board.InTurn&&board.ActiveCount==0,"turn starts without a tool");
             var event1=new Map{{"tool","read"},{"token","1"},{"phase","start"},{"text","secret"}};
             board.Observe(event1);
             Require(board.Current.Detail=="read"&&board.Current.Title=="读取文件","activity privacy");
@@ -24,6 +26,10 @@ static class Checks {
             Require(board.ActiveCount==1&&board.Current.Running,"pending activity");
             event1["phase"]="done";board.Observe(event1);
             Require(board.ActiveCount==0&&board.Current.State=="已完成","activity complete");
+            board.Observe(new Map{{"phase","idle"}});
+            Require(!board.InTurn&&board.Current!=null,"idle retains last activity");
+            board.ClearConversation();
+            Require(!board.InTurn&&board.Current==null,"clear on conversation change");
         }
         var gate=new Gate();
         Deny(()=>gate.Enable());gate.Child=15;Deny(()=>gate.Enable());gate.Paired=true;gate.Enable();

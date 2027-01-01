@@ -65,7 +65,11 @@ sealed class PanelWindow:Form {
     void RefreshActivity(){
         var a=board.Current;
         if(board.ActiveCount>0)board.Invalidate();
-        if(screen==null&&!folded){progress.Text="Windows 子桌面  ·  未连接";return;}
+        if(screen==null&&!folded){
+            progress.Text=board.InTurn?"●  DSH 正在处理当前任务":"Windows 子桌面  ·  未连接";
+            return;
+        }
+        if(board.InTurn&&board.ActiveCount==0){progress.Text="●  DSH 正在处理当前任务";return;}
         progress.Text=a==null?"当前对话  ·  工具活动":a.State+"  ·  "+a.Title+"  "+a.Duration;
         if(screen!=null&&a!=null&&a.Detail.Length>0&&a.Detail!=a.Title)
             progress.Text+="  ·  "+a.Detail;
@@ -235,6 +239,15 @@ sealed class PanelWindow:Form {
         try{
             string op=m.S("action");
             if(op=="pause")Pause();
+            if(op=="follow"){
+                bool followed=!offline&&!disposed&&!busy&&!connecting&&screen==null&&gate.Child<=0
+                    &&!gate.Paired&&!gate.Granted&&channel==null&&board.ActiveCount==0;
+                if(followed){
+                    board.ClearConversation();
+                    RefreshActivity();
+                }
+                Pro.Report(new{id,result=new{followed}});return;
+            }
             if(op=="activity"){board.Observe(m);RefreshActivity();return;}
             if(op=="mini"||op=="expand")Mode(op=="mini");
             if(op=="show"&&folded)Mode(true);
