@@ -30,14 +30,15 @@ try{
   assert.ok(loaded.layers[0].patches.length)
 }finally{rmSync(profile,{recursive:true,force:true})}
 console.log('DSH',version,'loads',manifest.name,manifest.version)
-const {default:plugin}=await import(entry)
+const {default:plugin,register}=await import(entry)
+const {WindowBridge}=await import(new URL('./bridge.js',entry))
 const {Context}=await load('cordis')
 const c=new Context()
 c.provide('systemPrompt',{tools:()=>()=>{}})
 for(const name of ['dsh-commands','dsh-tools','dsh-tool-registry-native']){
   const m=await load(name);await c.plugin(m.default||m,{})
 }
-const f=await c.plugin(plugin)
+const f=await c.plugin({...plugin,apply(ctx){register(ctx,closed=>new WindowBridge(closed,false))}})
 try{
   const agent={session:{id:'desk-validation'}}
   const cmd=c.get('commands').find(agent,'vdp')

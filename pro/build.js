@@ -20,7 +20,7 @@ export async function build(rebuild=false) {
   const compiler=join(process.env.SystemRoot||'C:\\Windows','Microsoft.NET','Framework64','v4.0.30319','csc.exe')
   const refs=['System.Windows.Forms','System.Drawing','System.Web.Extensions','System.Xml.Linq','System.IO.Compression','System.IO.Compression.FileSystem','Microsoft.CSharp']
   const accessibility=['UIAutomationClient','UIAutomationTypes','WindowsBase'].map(x=>'/r:'+join(dirname(compiler),'WPF',x+'.dll'))
-  const sources=['LocalDesktop','Panel','Activity','Workspace','Worker','Checks','Accessibility'].map(name=>join(here,'native',name+'.cs'))
+  const sources=['LocalDesktop','Panel','Activity','Workspace','Worker','Checks','Accessibility','Pointer','Launch','DeskFrame','DragBorder','CornerBar','Resume'].map(name=>join(here,'native',name+'.cs'))
   const log=await run(compiler,['/nologo','/utf8output','/codepage:65001','/platform:x64','/target:winexe','/optimize+','/warnaserror+','/out:'+executable,...refs.map(x=>'/r:'+x+'.dll'),...accessibility,...sources])
   if(log)console.log(log)
   return executable

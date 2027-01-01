@@ -14,7 +14,10 @@ sealed class Worker:Form {
     readonly Button choose,stop,pick;
     readonly WindowAccess access=new WindowAccess();
     NamedPipeClientStream pipe;
-    bool closing;
+    bool closing,auto;
+    DeskPointer marker;
+    internal void Track(){auto=true;if(marker==null)marker=new DeskPointer();}
+    void EndTracking(){if(marker!=null)marker.Dispose();marker=null;}
     int parent=-1;
     internal Worker(){
         Text="DSH · 子桌面工作面板";
@@ -31,14 +34,14 @@ sealed class Worker:Form {
         pick.Enabled=false;
         bar.Controls.AddRange(new Control[]{choose,pick,stop});
         Controls.Add(status);Controls.Add(title);Controls.Add(bar);
-        FormClosing+=delegate{closing=true;Disconnect();};
+        FormClosing+=delegate{closing=true;Disconnect();EndTracking();};
     }
     void Pick(){
         try{if(pipe!=null&&Verified(pipe))status.Text=access.Pick(this);}
         catch(Exception e){status.Text=e.GetBaseException().Message;}
     }
     void Disconnect(){
-        access.Clear();pick.Enabled=false;
+        access.Clear();pick.Enabled=false;if(!auto)EndTracking();
         var old=pipe;pipe=null;
         if(old!=null)old.Dispose();
         if(!closing){
@@ -68,8 +71,9 @@ sealed class Worker:Form {
             var rx=new StreamReader(client,Pro.Utf8);
             var tx=new StreamWriter(client,Pro.Utf8){AutoFlush=true};
             await tx.WriteLineAsync("WORKSPACE/1");
+            if(marker==null)marker=new DeskPointer();
             title.Text="已配对 · 可以在主窗口交给 AI";stop.Enabled=pick.Enabled=true;
-            status.Text=folder+"\r\n\r\n解除配对后不再接收任务。";
+            status.Text=folder+"\r\n\r\n要看鼠标操作，请先打开 Office 或资源管理器，再点击「授权窗口」。";
             while(Verified(client)){
                 string line=await rx.ReadLineAsync();
                 if(line==null||line.Length>400000||!Verified(client))break;
@@ -82,7 +86,7 @@ sealed class Worker:Form {
                 try{
                     object result;
                     if(op=="controls")result=access.Snapshot();
-                    else if(op=="press")result=access.Press(m.S("control"),this,()=>{
+                    else if(op=="press")result=await access.Press(m.S("control"),m.S("mode")=="move",this,marker,()=>{
                         if(!Verified(client))return false;
                         tx.WriteLine("CONFIRM");
                         return rx.ReadLine()=="OK";

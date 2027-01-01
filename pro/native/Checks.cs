@@ -31,6 +31,41 @@ static class Checks {
             board.ClearConversation();
             Require(!board.InTurn&&board.Current==null,"clear on conversation change");
         }
+        var start=new System.Drawing.Point(1400,880);var end=new System.Drawing.Point(0,0);
+        Require(DeskPointer.Step(start,end,-1)==start&&DeskPointer.Step(start,end,1.2)==end,"pointer clamp");
+        Require(DeskPointer.Step(start,end,0.5)==new System.Drawing.Point(700,440),"pointer midpoint");
+        Deny(()=>DeskPointer.Demand(end,()=>false));
+        using(var bmp=new System.Drawing.Bitmap(96,96))using(var g=System.Drawing.Graphics.FromImage(bmp)){
+            DeskPointer.Draw(g,true,0);Require(bmp.GetPixel(56,66).B>200,"arrow");
+            g.Clear(System.Drawing.Color.Transparent);DeskPointer.Draw(g,false,6);Require(bmp.GetPixel(78,48).R>220,"click");
+        }
+        var area=new System.Drawing.Rectangle(1284,649,768,480);
+        var clip=DeskFrame.Crop(area,48);
+        Require(clip.Height==454&&clip.Width==768&&clip.Location==area.Location,"mini crop");
+        Require(DeskFrame.Crop(area,0)==area,"no taskbar");
+        Require(DeskFrame.AtEdge(clip,clip.Location)&&DeskFrame.AtEdge(clip,new System.Drawing.Point(1300,clip.Bottom-1)),"reveal edges");
+        Require(!DeskFrame.AtEdge(clip,new System.Drawing.Point(1320,800))&&!DeskFrame.AtEdge(clip,new System.Drawing.Point(1320,clip.Bottom)),"ignore interior and outside");
+        using(var frame=new DeskFrame()){
+            Require(!frame.RevealAt(0,true,false)&&frame.RevealAt(180,true,false),"hover debounce");
+            Require(frame.RevealAt(1500,false,true)&&frame.RevealAt(2600,false,false)&&!frame.RevealAt(3500,false,false),"hold controls then hide");
+        }
+        Require(Resume.Key(27,100,28,200)=="27 100 28 200","resume identity");
+        Require(Resume.Key(27,100,28,201)!=Resume.Key(27,100,28,200),"reused session");
+        Require(Resume.Key(27,100,27,200)==null&&Resume.Key(27,100,28,0)==null,"invalid resume");
+        Require(DragBorder.WidthFor(96)==6&&DragBorder.WidthFor(144)==9,"drag DPI");
+        using(var ring=DragBorder.Perimeter(new System.Drawing.Size(786,472),9)){
+            Require(ring.IsVisible(0,225)&&ring.IsVisible(785,225)&&ring.IsVisible(370,0)&&ring.IsVisible(370,471),"drag all sides");
+            Require(!ring.IsVisible(9,9)&&!ring.IsVisible(776,462)&&!ring.IsVisible(384,227),"desktop hit testing");
+        }
+        Require(DragBorder.Constrain(new System.Drawing.Rectangle(-1900,900,786,472),new System.Drawing.Rectangle(-1920,0,1920,1080))==new System.Drawing.Point(-1900,608),"keep border reachable");
+        var bar=CornerBar.Place(clip,new System.Drawing.Size(384,54),144);
+        Require(bar.Right==clip.Right-12&&bar.Bottom==clip.Bottom-12&&clip.Contains(bar),"corner toolbar at 150 percent");
+        var negative=CornerBar.Place(new System.Drawing.Rectangle(-1920,-100,900,450),new System.Drawing.Size(255,36),96);
+        Require(negative.Right==-1028&&negative.Bottom==342,"toolbar negative coordinates");
+        Require(PanelWindow.KeepOpen(28,false,System.Windows.Forms.CloseReason.UserClosing),"close parks live viewer");
+        Require(!PanelWindow.KeepOpen(28,true,System.Windows.Forms.CloseReason.UserClosing),"explicit disconnect");
+        Require(!PanelWindow.KeepOpen(-1,false,System.Windows.Forms.CloseReason.UserClosing),"disconnected window can close");
+        Require(!PanelWindow.KeepOpen(28,false,System.Windows.Forms.CloseReason.WindowsShutDown),"shutdown allowed");
         var gate=new Gate();
         Deny(()=>gate.Enable());gate.Child=15;Deny(()=>gate.Enable());gate.Paired=true;gate.Enable();
         int original=gate.Generation;

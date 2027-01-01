@@ -1,5 +1,16 @@
 # Changelog
 
+## DSH 桌面 0.2.0-beta.12
+
+- 收到用户任务时打开本机 Windows 子桌面，支持鼠标定位、经确认的控件操作和手动接管。
+- 在黑色边框上拖动小窗，使用右下角工具条管理显示与连接。
+- 收起小窗时暂停 AI。客户端退出时解除配对并保留连接，重新接入后需重新授权。
+- 保持原插件 ID 和 /vdp 命令，安装包仅包含当前入口、必要资源和当前版程序。
+
+## 上游历史记录
+
+下面保留原项目版本记录，当前插件以本仓库的 package.json 和 GitHub Releases 为准。
+
 ## 0.5.38（2026-12-22 补充 npm Dual-Use 合规声明，暂未发布）
 
 - **背景**：`@manbaout-08/dsh-virtual-desktop` 被 GitHub Advisory `GHSA-qw4q-vmfr-32h2` / OSV `MAL-2026-21996` 误报为恶意包，npm 于 2026-12-18 下架 0.5.35–0.5.37；按 npm Dual-Use Content Policy 补齐声明，便于误报撤销后重新发布。

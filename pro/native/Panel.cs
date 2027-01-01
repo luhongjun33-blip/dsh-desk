@@ -24,6 +24,7 @@ sealed class PanelWindow:Form {
     readonly Gate gate=new Gate();
     readonly Panel body=new Panel {BackColor=Color.FromArgb(23,38,66)};
     readonly ActivityBoard board=new ActivityBoard();
+    readonly Label welcome=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White,BackColor=Color.FromArgb(23,47,94),UseMnemonic=false,Padding=new Padding(24),Text="正在启动 Windows 子桌面…"};
     readonly Label stage=Caption(),tip=Caption(),progress=Caption();
     readonly Button connect,grant,path,resize,pin,history;
     bool mini=true,folded;
@@ -33,7 +34,7 @@ sealed class PanelWindow:Form {
     void LayoutPanel(){
         if(history==null)return;
         int w=ClientSize.Width,h=ClientSize.Height;
-        stage.SetBounds(Px(14),0,Math.Max(0,w-Px(270)),Px(48));
+        stage.SetBounds(Px(14),0,Math.Max(0,w-Px(OnDesktop()?28:270)),Px(48));
         history.SetBounds(w-Px(249),Px(8),Px(88),Px(32));
         pin.SetBounds(w-Px(155),Px(8),Px(74),Px(32));
         resize.SetBounds(w-Px(75),Px(8),Px(64),Px(32));
@@ -50,6 +51,7 @@ sealed class PanelWindow:Form {
     }
     void FitMinimum(){MinimumSize=new Size(Px(472),Px(folded?138:415));}
     void Mode(bool small,bool strip=false){
+        if(!small)frame.Reveal();
         mini=small;folded=strip&&screen==null;
         body.Visible=tip.Visible=!folded;
         FitMinimum();
@@ -60,7 +62,7 @@ sealed class PanelWindow:Form {
         int w=Math.Min(area.Width,target.Width),h=Math.Min(area.Height,target.Height);
         SetBounds(small?Math.Max(area.X,area.Right-w-margin):area.X+(area.Width-w)/2,
             small?Math.Max(area.Y,area.Bottom-h-margin):area.Y+(area.Height-h)/2,w,h);
-        TopMost=small;UpdateState();
+        TopMost=small;UpdateState();SyncFrame();
     }
     void RefreshActivity(){
         var a=board.Current;
@@ -70,16 +72,52 @@ sealed class PanelWindow:Form {
             return;
         }
         if(board.InTurn&&board.ActiveCount==0){progress.Text="●  DSH 正在处理当前任务";return;}
-        progress.Text=a==null?"当前对话  ·  工具活动":a.State+"  ·  "+a.Title+"  "+a.Duration;
+        progress.Text=a==null?(screen!=null?"Windows 子桌面":"当前对话  ·  工具活动"):a.State+"  ·  "+a.Title+"  "+a.Duration;
         if(screen!=null&&a!=null&&a.Detail.Length>0&&a.Detail!=a.Title)
             progress.Text+="  ·  "+a.Detail;
+    }
+    readonly DeskFrame frame=new DeskFrame();
+    readonly CornerBar corner;
+    bool OnDesktop(){return gate.Child>0&&screen!=null&&screen.IsHandleCreated&&!offline&&body.Controls.GetChildIndex(screen)==0;}
+    void SwitchHistory(){
+        if(body.Controls.GetChildIndex(board)==0){if(screen==null)welcome.BringToFront();else screen.BringToFront();}else board.BringToFront();
+        UpdateState();SyncFrame();
+    }
+    void CornerAction(string action){
+        if(disposed||!OnDesktop()||!Enabled)return;
+        if(action=="最小化并保留连接"){Park();return;}
+        if(action=="断开桌面"){
+            Pause();
+            if(MessageBox.Show(this,"断开后再次连接可能需要 Windows 验证。只想收起时，请用减号。确定断开吗？",Pro.Title,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
+                disconnecting=true;Close();
+            }
+            return;
+        }
+        if(action==resize.Text)Mode(!mini);
+        else if(action==pin.Text){TopMost=!TopMost;UpdateState();}
+        else if(action=="操作记录")SwitchHistory();
+        else if(action=="面板路径")PathHint();
+        else if(action==grant.Text&&grant.Enabled)Toggle();
+        SyncFrame();
+    }
+    readonly Timer frameTimer=new Timer{Interval=80};
+    void SyncFrame(){
+        if(disposed||!IsHandleCreated)return;
+        bool live=OnDesktop();
+        int bottom=launch==null?48:launch.BottomInset;
+        frame.Update(Handle,live?screen.Handle:IntPtr.Zero,live&&mini,bottom);
+        var rect=live?DeskFrame.Crop(screen.RectangleToScreen(screen.ClientRectangle),bottom):Rectangle.Empty;
+        corner.Follow(Handle,rect,mini,TopMost,grant.Enabled,gate.Granted);
     }
     readonly Timer timer=new Timer{Interval=1000};
     NamedPipeServerStream channel;
     StreamReader input;
     StreamWriter output;
     DesktopView screen;
-    bool disposed,busy,connecting,offline;
+    bool disposed,busy,connecting,offline,hasOwner,disconnecting;
+    NamedPipeServerStream awaitingHost;
+    Launch launch;
+    string reason="";
     DateTime started;
     internal static Button Make(string text,Action click,int width) {
         var b=new Button {Text=text,Width=width,Height=36,Cursor=Cursors.Hand,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(41,91,209),ForeColor=Color.White};
@@ -89,31 +127,39 @@ sealed class PanelWindow:Form {
     Button Light(string text,Action click){
         var b=Make(text,click,80);b.BackColor=Color.FromArgb(238,243,253);b.ForeColor=Color.FromArgb(43,78,143);return b;
     }
-    internal PanelWindow(){
+    int expected=-1;
+    internal PanelWindow(bool autoConnect,bool owned,NamedPipeServerStream waiting=null){
+        hasOwner=owned;
         Text="DSH 小桌面";ShowIcon=false;Font=new Font("Microsoft YaHei UI",9.5f);BackColor=Color.White;ForeColor=Color.FromArgb(24,45,78);
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;
         using(var g=CreateGraphics())scale=g.DpiX/96f;
         FitMinimum();
         stage.Font=new Font(Font,FontStyle.Bold);
         tip.ForeColor=Color.FromArgb(77,97,129);
-        connect=Make("连接本机",Connect,115);connect.Enabled=false;
+        connect=Make("连接 Windows",Connect,115);connect.Enabled=false;
         grant=Make("交给 AI",Toggle,115);
         path=Light("面板路径",PathHint);
         pin=Light("置顶",()=>{TopMost=!TopMost;UpdateState();});
         resize=Light("放大",()=>Mode(!mini));
-        history=Light("操作记录",()=>{
-            if(screen==null){Mode(true,!folded);return;}
-            if(body.Controls.GetChildIndex(board)==0)screen.BringToFront();else board.BringToFront();
-            UpdateState();
-        });
-        body.Controls.Add(board);
+        history=Light("操作记录",SwitchHistory);
+        corner=new CornerBar(CornerAction);
+        body.Controls.Add(board);welcome.Font=new Font(Font.FontFamily,12,FontStyle.Bold);body.Controls.Add(welcome);welcome.BringToFront();
+        if(autoConnect)Opacity=0;
         Controls.AddRange(new Control[]{stage,history,pin,resize,body,tip,progress,connect,path,grant});
         ClientSizeChanged+=delegate{LayoutPanel();};
+        Resize+=delegate{
+            if(!disposed&&WindowState==FormWindowState.Minimized&&gate.Child>0){
+                if(gate.Granted)Pause();
+                corner.Hide();SyncFrame();
+            }
+        };
         DpiChanged+=(sender,args)=>{scale=args.DeviceDpiNew/96f;FitMinimum();LayoutPanel();};
         Mode(true);RefreshActivity();
+        frameTimer.Tick+=delegate{SyncFrame();};
         timer.Tick+=delegate{
             RefreshActivity();
-            if(connecting && DateTime.UtcNow-started>TimeSpan.FromSeconds(65)){Stop("连接超时，未授予 AI 权限。");return;}
+            if(connecting&&DateTime.UtcNow-started>TimeSpan.FromSeconds(3))Opacity=1;
+            if(connecting && DateTime.UtcNow-started>TimeSpan.FromSeconds(120)){Stop("连接超时，未授予 AI 权限。");return;}
             if(gate.Child<=0)return;
             try {
                 if(!Live()){Stop("子桌面状态发生变化，已断开。");return;}
@@ -123,20 +169,36 @@ sealed class PanelWindow:Form {
         Shown+=delegate{
             try{
                 bool enabled=Pro.Enabled();
-                connect.Enabled=enabled && Pro.Child()==-1;
+                int child=enabled?Pro.Child():-1;
+                connect.Enabled=enabled && (child==-1||Resume.Known(child,true));
                 tip.Text=!enabled?"Windows 子会话开关未启用，本插件不修改系统设置。":connect.Enabled?
                    "连接本机可查看 Windows 子桌面。子桌面共用本机磁盘，操作会写入真实文件。":"已有其他子桌面，拒绝接入。请先在原程序内保存并注销子桌面。";
             }catch(Exception e){connect.Enabled=false;tip.Text=e.Message;}
-            UpdateState();timer.Start();Pro.Report(new{ready=true});Listen();
+            if(!connect.Enabled){reason=tip.Text;welcome.Text="无法启动 Windows 子桌面\r\n\r\n"+reason;Opacity=1;}
+            UpdateState();timer.Start();Listen(waiting);
+            if(autoConnect&&connect.Enabled&&!disposed)Connect();
+            if(!autoConnect)welcome.Text="Windows 子桌面 · 未连接";
         };
         FormClosing+=(s,e)=>{
-            if(gate.Child>0 && e.CloseReason==CloseReason.UserClosing) {
-                Pause();
-                if(MessageBox.Show(this,"关闭窗口只断开连接，不会注销。建议先在子桌面保存工作并从开始菜单注销，以便下次新建。仍要断开吗？",
-                  Pro.Title,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){e.Cancel=true;return;}
+            if(KeepOpen(gate.Child,disconnecting,e.CloseReason)){
+                e.Cancel=true;Park();return;
             }
-            disposed=true;timer.Stop();timer.Dispose();Stop("已断开");
+            disposed=true;if(awaitingHost!=null)awaitingHost.Dispose();frameTimer.Dispose();corner.Dispose();frame.Dispose();timer.Stop();timer.Dispose();Stop("已断开");
         };
+    }
+    internal static bool KeepOpen(int child,bool manual,CloseReason reason){
+        return child>0&&!manual&&reason==CloseReason.UserClosing;
+    }
+    void Park(){
+        if(disposed)return;
+        Pause();
+        WindowState=FormWindowState.Minimized;
+        corner.Hide();SyncFrame();
+    }
+    void Wake(){
+        if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+        if(screen!=null)screen.BringToFront();
+        UpdateState();SyncFrame();
     }
     void PathHint(){
         Pause();
@@ -151,10 +213,14 @@ sealed class PanelWindow:Form {
         stage.ForeColor=gate.Granted?Color.FromArgb(0,120,98):ForeColor;
         resize.Text=mini?"放大":"小窗";
         pin.Text=TopMost?"取消置顶":"置顶";
-        history.Text=screen==null?(folded?"展开":"收起"):body.Controls.GetChildIndex(board)==0?"返回桌面":"操作记录";
+        history.Text=body.Controls.GetChildIndex(board)==0?"返回桌面":"操作记录";
+        history.Enabled=!connecting;
         connect.Visible=gate.Child<=0;
-        grant.Visible=path.Visible=gate.Child>0;
-        grant.Enabled=!offline&&gate.Paired;
+        connect.Text=connecting?"启动中…":"连接 Windows";
+        bool controls=!OnDesktop();
+        pin.Visible=history.Visible=resize.Visible=controls;
+        grant.Visible=path.Visible=gate.Child>0&&controls;
+        grant.Enabled=hasOwner&&!offline&&gate.Paired;
         grant.Text=gate.Granted?"立即接管":"交给 AI";
         grant.BackColor=gate.Granted?Color.FromArgb(187,59,50):Color.FromArgb(15,109,97);
         LayoutPanel();RefreshActivity();
@@ -164,41 +230,52 @@ sealed class PanelWindow:Form {
     void Toggle(){
         if(gate.Granted){Pause();return;}
         try{
-            if(!Live()||channel==null||!channel.IsConnected||offline)throw new Exception("请重新连接工作面板。");
+            if(!hasOwner||!Live()||channel==null||!channel.IsConnected||offline)throw new Exception("请重新连接工作面板。");
             gate.Enable();UpdateState();tip.Text="AI 可以读取选定目录并创建文件。需要手动操作时先点击「立即接管」。";
         }catch(Exception e){Pause();tip.Text=e.Message;}
     }
     void Connect(){
         if(connecting||gate.Child>0||offline)return;
-        if(mini)Mode(false);
+        if(folded)Mode(true);
+        reason="";
         connect.Enabled=false;connecting=true;started=DateTime.UtcNow;UpdateState();
         try{
+            expected=Pro.Child();
+            if(expected!=-1&&!Resume.Known(expected,true))throw new Exception("已有其他桌面。无法确认是此前的 DSH 子会话。");
             var view=screen=new DesktopView();
             view.Dock=DockStyle.None;body.Controls.Add(view);view.BringToFront();UpdateState();view.CreateControl();view.Configure();
             view.LoginComplete+=delegate{if(!disposed)BeginInvoke((Action)(()=>LoggedIn(view)));};
-            view.Lost+=delegate(int reason){if(!disposed)BeginInvoke((Action)(()=>{if(screen==view)Stop("Windows 断开了连接，代码 "+reason+"。请确认系统版本和本机策略支持子会话。");}));};
-            tip.Text="仅连接本机子会话。请在 Windows 自己的界面内完成登录。";view.Open();
-        }catch(Exception e){Stop(e.GetBaseException().Message);}
+            view.Lost+=delegate(int code){if(!disposed)BeginInvoke((Action)(()=>{if(screen==view)Stop("Windows 断开了连接，代码 "+code+"。请确认系统版本和本机策略支持子会话。");}));};
+            tip.Text="正在打开本机 Windows 子桌面，文件与主桌面共享。如需登录，请在 Windows 界面操作。";
+            if(expected==-1&&File.Exists(Launch.Preference)){
+                try{
+                    launch=new Launch();
+                    launch.Start(child=>screen==view&&gate.Child==child&&Live(),ok=>{
+                        if(!disposed&&screen==view&&!gate.Paired&&!offline)tip.Text=ok?"子桌面内请选择工作文件夹，然后点击「交给 AI」。":"未启动工作面板。请按「面板路径」提示手动打开。";
+                    });
+                }catch{if(launch!=null)launch.Dispose();launch=null;}
+            }
+            view.Open(expected);
+        }catch(Exception e){var error=e.GetBaseException();Stop("Windows 连接失败 (0x"+error.HResult.ToString("X8")+")\r\n"+error.Message);}
     }
     async void LoggedIn(DesktopView view){
         if(screen!=view||!connecting)return;
         try{
             int id=Pro.Child();
             if(id<=0||id==Pro.Session||!view.Connected||!view.IsLocal)throw new Exception("无法验证新建子桌面，已停止。");
-            gate.Child=id;connecting=false;UpdateState();
-            tip.Text="已登录。点击「面板路径」，按提示在子桌面内打开 DesktopPro.exe。";
+            if(expected!=-1&&(id!=expected||!Resume.Known(id,false)))throw new Exception("无法核实登录的原子桌面，已断开。");
+            Resume.Save(id);
+            gate.Child=id;connecting=false;view.BringToFront();UpdateState();SyncFrame();frameTimer.Start();Opacity=1;
+            reason="";tip.Text=launch==null?"已登录。点击「面板路径」，在子桌面内打开 DesktopPro.exe。":"等待子桌面工作面板启动。若未出现，请点「面板路径」。";
             while(screen==view && !disposed&&!offline){
-                var acl=new PipeSecurity();
-                acl.SetAccessRuleProtection(true,false);
-                acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid,null),PipeAccessRights.FullControl,AccessControlType.Deny));
-                acl.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User,PipeAccessRights.FullControl,AccessControlType.Allow));
+                var acl=Launch.Access();
                 var pipe=channel=new NamedPipeServerStream(Pro.PipeName(id),PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous,4096,4096,acl);
                 try{
                     await pipe.WaitForConnectionAsync();
                     if(screen!=view||!Live()||Pro.Peer(pipe,true)!=id) throw new Exception("面板所在的桌面无法验证。");
                     input=new StreamReader(pipe,Pro.Utf8);output=new StreamWriter(pipe,Pro.Utf8){AutoFlush=true};
                     if(await input.ReadLineAsync()!="WORKSPACE/1"||!Live()||pipe!=channel)throw new Exception("工作面板未就绪。");
-                    gate.Paired=true;UpdateState();tip.Text="已配对，手动控制中。点击「交给 AI」以允许当前 DSH 对话操作选定文件夹。";
+                    gate.Paired=true;UpdateState();tip.Text=!hasOwner?"已配对。请在 DSH 发送任务或输入 /vdp 绑定对话。":"已配对，手动控制中。点击「交给 AI」以允许当前 DSH 对话操作选定文件夹。";
                     // Replies and closure are read here, even while the model is idle.
                     while(pipe==channel){
                         var line=await input.ReadLineAsync();
@@ -212,7 +289,9 @@ sealed class PanelWindow:Form {
                             await output.WriteLineAsync(ok?"OK":"STOP");
                         } else if(pending!=null)pending.TrySetResult(line);
                     }
-                } finally {
+                } catch(ObjectDisposedException){if(pipe==channel)throw;}
+                catch(IOException){if(pipe==channel&&pipe.IsConnected)throw;}
+                finally {
                     pipe.Dispose();
                     if(pipe==channel){
                         channel=null;gate.Detach();UpdateState();
@@ -224,12 +303,15 @@ sealed class PanelWindow:Form {
         }catch(Exception e){if(screen==view&&!disposed&&!offline){gate.Detach();UpdateState();tip.Text=e.GetBaseException().Message;}}
     }
     void Stop(string message){
+        reason=message;
+        if(!disposed){frameTimer.Stop();corner.Hide();frame.Dispose();}
+        if(launch!=null){launch.Dispose();launch=null;}
         gate.Detach();gate.Child=-1;connecting=false;
         if(channel!=null){channel.Dispose();channel=null;}
         if(pending!=null)pending.TrySetException(new IOException("会话已中止。"));
         var prev=screen;screen=null;
         if(prev!=null){prev.Release();prev.Dispose();}
-        if(!disposed){board.BringToFront();tip.Text=message;connect.Enabled=!offline;UpdateState();}
+        if(!disposed){welcome.Text="Windows 子桌面未连接\r\n\r\n"+message;welcome.BringToFront();Opacity=1;tip.Text="可以重试连接。子桌面中的操作会写入本机真实文件。";connect.Enabled=!offline;UpdateState();}
     }
     TaskCompletionSource<string> pending;
     int requestGeneration;
@@ -238,7 +320,11 @@ sealed class PanelWindow:Form {
         var id=m.S("id");
         try{
             string op=m.S("action");
-            if(op=="pause")Pause();
+            if(!hasOwner&&((op=="activity"&&m.S("phase")=="turn")||op=="show"||op=="expand"||op=="mini")){
+                hasOwner=true;UpdateState();if(gate.Paired)tip.Text="工作面板已配对，可以点击「交给 AI」。";
+            }
+            if(op=="pause"){Pause();}
+            if(op=="park")Park();
             if(op=="follow"){
                 bool followed=!offline&&!disposed&&!busy&&!connecting&&screen==null&&gate.Child<=0
                     &&!gate.Paired&&!gate.Granted&&channel==null&&board.ActiveCount==0;
@@ -248,15 +334,21 @@ sealed class PanelWindow:Form {
                 }
                 Pro.Report(new{id,result=new{followed}});return;
             }
-            if(op=="activity"){board.Observe(m);RefreshActivity();return;}
+            if(op=="activity"){
+                if(m.S("phase")=="turn"&&screen!=null){
+                    Wake();
+                }
+                board.Observe(m);RefreshActivity();return;
+            }
             if(op=="mini"||op=="expand")Mode(op=="mini");
             if(op=="show"&&folded)Mode(true);
+            if(op=="show"&&screen!=null){frame.Reveal();screen.BringToFront();UpdateState();}
             if(op=="show"||op=="mini"||op=="expand"){
                 if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
                 Show();Activate();
             }
-            if(op=="pause"||op=="status"||op=="show"||op=="mini"||op=="expand"){
-                Pro.Report(new{id,result=new{connected=Live(),paired=gate.Paired,control=gate.Granted?"agent":"user",busy,mini,activeTools=board.ActiveCount}});return;
+            if(op=="park"||op=="pause"||op=="status"||op=="show"||op=="mini"||op=="expand"){
+                Pro.Report(new{id,result=new{connected=Live(),connecting,reason,paired=gate.Paired,control=gate.Granted?"agent":"user",busy,mini,minimized=WindowState==FormWindowState.Minimized,activeTools=board.ActiveCount}});return;
             }
             if(busy)throw new Exception("请等待当前文件操作完成。");
             int ticket=gate.Generation;
@@ -266,7 +358,7 @@ sealed class PanelWindow:Form {
             var detail=m.S("path");
             string outcome="失败";
             board.Start(id,Activity.Label(op),detail.Length>0?detail:"Windows 子桌面");
-            if(op=="press")screen.BringToFront();
+            if(op=="press"||op=="explore"||op=="office")screen.BringToFront();
             UpdateState();
             try {
                 requestGeneration=ticket;requestId=id;
@@ -295,21 +387,58 @@ sealed class PanelWindow:Form {
             }
         }catch(Exception e){Pro.Report(new{id,error=e.GetBaseException().Message});}
     }
-    async void Listen(){
-        try{
-            using(var reader=new StreamReader(Console.OpenStandardInput(),Pro.Utf8)){
-                while(!disposed){
-                    var line=await Task.Run(()=>reader.ReadLine());
-                    if(line==null)break;
-                    if(line.Length>400000)break;
-                    ProcessRequest(Pro.Json.Deserialize<Map>(line));
+    void ReleaseOwner(){
+        hasOwner=false;
+        gate.Detach();
+        // A new DSH process must not inherit a selected folder or AI consent.
+        var old=channel;channel=null;
+        if(old!=null)old.Dispose();
+        if(pending!=null)pending.TrySetException(new IOException("DSH 已退出，原操作已暂停。"));
+        board.ClearConversation();
+        Pro.Output=new StreamWriter(Stream.Null,Pro.Utf8);
+        Park();
+        tip.Text="已保留 Windows 连接。下次使用 DSH 时请重新配对和授权。";
+    }
+    async void Listen(NamedPipeServerStream waiting){
+        while(!disposed){
+            bool attached=false;
+            try{
+                Stream source;
+                if(waiting!=null){
+                    awaitingHost=waiting;
+                    await waiting.WaitForConnectionAsync();
+                    if(disposed)return;
+                    Pro.Peer(waiting,true,true);
+                    while(busy&&!disposed)await Task.Delay(50);
+                    if(disposed)return;
+                    source=waiting;
+                    Pro.Output=new StreamWriter(waiting,Pro.Utf8){AutoFlush=true};
+                    hasOwner=true;Wake();
+                }else source=Console.OpenStandardInput();
+                attached=true;
+                Pro.Report(new{ready=true});
+                using(var reader=new StreamReader(source,Pro.Utf8)){
+                    while(!disposed){
+                        var line=await Task.Run(()=>reader.ReadLine());
+                        if(line==null||line.Length>400000)break;
+                        ProcessRequest(Pro.Json.Deserialize<Map>(line));
+                    }
                 }
+            }catch(Exception e){
+                if(!disposed&&attached)Pro.Report(new{fatal=true,error=e.Message});
+            }finally{
+                if(waiting!=null)waiting.Dispose();
+                awaitingHost=null;
             }
-        }catch(Exception e){Pro.Report(new{fatal=true,error=e.Message});}
-        if(!disposed){
-            offline=true;Pause();connect.Enabled=false;
-            if(channel!=null)channel.Dispose();
-            if(gate.Child<=0)Close();else tip.Text="DSH 已退出，已交还手动控制。请先保存文件，再在子桌面内注销。";
+            if(disposed)return;
+            if(gate.Child<=0){Close();return;}
+            if(attached)ReleaseOwner();
+            try{waiting=Resume.Waiter();}
+            catch(IOException){
+                offline=true;Pause();Wake();
+                tip.Text="无法等待 DSH，已暂停。请先保存工作，再手动断开。";
+                return;
+            }
         }
     }
 }
