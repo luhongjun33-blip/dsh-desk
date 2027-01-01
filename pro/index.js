@@ -1,3 +1,5 @@
+import {unlinkSync} from 'node:fs'
+import {join} from 'node:path'
 import {WindowBridge} from './bridge.js'
 
 export const name='dsh-virtual-desktop-pro'
@@ -6,7 +8,7 @@ const path={type:'string',description:'已授权文件夹内的相对路径。�
 const text={type:'string',description:'最多 60000 字符。'}
 const definitions=[
   ['controls','读取子桌面内由用户单独选定的 Office 或资源管理器窗口的按钮、菜单项和标签页。每次读取都会刷新标识。',{},[]],
-  ['press','一次请求操作一个由 vdp_controls 返回的控件，用户在子桌面逐次确认。请在调用后重新读取控件。',{control:{type:'string'}},['control']],
+  ['press','用户要求看鼠标操作时，先调用 vdp_controls，再用此工具移动子桌面鼠标并激活指定控件。mode 为 move 只移动，默认 click 操作。逐次由用户确认，之后重新读取控件。',{control:{type:'string'},mode:{type:'string',enum:['move','click']}},['control']],
   ['status','查看连接、配对、控制权和忙碌状态。',{},[]],
   ['folder','列目录或在子桌面打开资源管理器，可在已有父目录下创建一个新文件夹。根目录的 path 留空。',
     {action:{type:'string',enum:['list','explore','mkdir']},path},['action']],
@@ -22,8 +24,9 @@ export function command(tool,args) {
   if(tool==='folder'&&!['list','mkdir','explore'].includes(action))throw Error('未提供此文件操作。')
   if(tool==='status'||tool==='controls')return [action,{}]
   if(tool==='press'){
-    if(!/^[a-f0-9]{12}$/.test(args.control))throw Error('请重新读取授权窗口的控件。')
-    return [action,{control:args.control}]
+    if(args.mode!==undefined&&!['move','click'].includes(args.mode))throw Error('请选择移动或点击。')
+    if(typeof args.control!=='string'||!/^[a-f0-9]{12}$/.test(args.control))throw Error('请重新读取授权窗口的控件。')
+    return [action,{control:args.control,...(args.mode==='move'?{mode:'move'}:{})}]
   }
   const path=args.path??''
   if(typeof path!=='string'||path.length>200||(!path&&!['list','explore'].includes(action)))throw Error('请指定相对路径。')
@@ -45,10 +48,10 @@ const output={
   schema:{type:'object',additionalProperties:true},
   render:(_,result)=>[{type:'text',text:JSON.stringify(result)}]
 }
-export function register(ctx,create=closed=>new WindowBridge(closed)) {
+export function register(ctx,create=(closed,waiting)=>new WindowBridge(closed,true,waiting),previewOnce=false) {
   let owner, sequence=0, disposed=false
   function open(id,automatic){
-    const view=create(v=>{if(owner?.view===v)owner=undefined})
+    const view=create(v=>{if(owner?.view===v)owner=undefined},id===undefined)
     const slot=owner={id,view,automatic,running:false}
     view.ready.catch(()=>{if(owner===slot)owner=undefined})
     return slot
@@ -58,6 +61,7 @@ export function register(ctx,create=closed=>new WindowBridge(closed)) {
   function preview(id){
     if(!owner)return open(id,true)
     const slot=owner
+    if(slot.id===undefined)slot.id=id
     if(slot.id===id||slot.following?.id===id)return slot
     if(!slot.automatic||slot.running||slot.following)return
     const ready=slot.view.request('follow').then(result=>{
@@ -125,23 +129,24 @@ export function register(ctx,create=closed=>new WindowBridge(closed)) {
   }
   ctx.commands.register({
     name:'vdp',definitionId:name,description:'DSH 小桌面 · 查看当前对话的操作和 Windows 子桌面',
-    input:{hint:'[show | mini | expand | pause | status | help]'},
+    input:{hint:'[show | mini | expand | park | pause | status | help]'},
     async handler({agent,rawInput='',signal}){
       try {
         const action=rawInput.trim().toLowerCase()||'show'
-        if(action==='help')return {kind:'success',text:'发送任务时小桌面自动打开。/vdp 手动显示，/vdp mini 置顶，/vdp expand 放大。要查看 Windows 画面，点击连接本机。在新桌面内按「面板路径」提示打开面板，选定工作文件夹，再点击「交给 AI」。/vdp pause 仅接管子桌面。'}
-        if(!['show','mini','expand','pause','status'].includes(action))throw Error('可用 /vdp、/vdp mini、/vdp expand、/vdp pause、/vdp status、/vdp help。')
+        if(action==='help')return {kind:'success',text:'按住小窗四周的黑边即可拖动。右下角减号、窗口关闭按钮或 /vdp park 可暂停 AI 并最小化，保留 Windows 连接。电源按钮可确认断开。退出 DSH 后再次使用需要重新授权。鼠标停在黑边内侧的画面上沿或下沿可显示工具栏和任务栏。/vdp 临时显示控制按钮，/vdp mini 置顶，/vdp expand 放大。小窗会自动连接 Windows。子桌面内选定文件夹，点击「交给 AI」。打开资源管理器或 Office 后在工作面板点「授权窗口」，用 vdp_controls 和 vdp_press 观看鼠标操作。/vdp pause 仅接管子桌面。'}
+        if(!['show','mini','expand','park','pause','status'].includes(action))throw Error('可用 /vdp、/vdp mini、/vdp expand、/vdp park、/vdp pause、/vdp status、/vdp help。')
         const id=key(agent)
         signal?.throwIfAborted()
         if(!owner){
-          if(['status','pause'].includes(action))return {kind:'success',text:'工作桌面未打开。'}
+          if(['status','pause','park'].includes(action))return {kind:'success',text:'工作桌面未打开。'}
           const {view}=open(id,false)
           await view.ready
           if(action==='expand')await view.request(action,{},signal)
-          return {kind:'success',text:'已打开 DSH 小桌面，显示本对话的工具名称和状态。要查看 Windows 画面，请点击「连接本机」。尚未授权子桌面。'}
+          return {kind:'success',text:'已打开 DSH 小桌面。请查看自动连接状态，确认后再授权。'}
         }
+        if(owner.id===undefined&&['show','expand','mini'].includes(action))owner.id=id
         const s=await active(id).request(action,{},signal)
-        return {kind:'success',text:[s.mini?'小窗':'大窗',s.connected?'Windows 已连接':'未连接',s.paired?'工作文件夹已配对':'未配对',s.control==='agent'?'AI 已授权':'手动控制',s.busy?'有操作尚未完成':'空闲'].join(' · ')}
+        return {kind:'success',text:[s.minimized?'已最小化':s.mini?'小窗':'大窗',s.connected?'Windows 已连接':s.connecting?'Windows 连接中':s.reason||'未连接',s.paired?'工作文件夹已配对':'未配对',s.control==='agent'?'AI 已授权':'手动控制',s.busy?'有操作尚未完成':'空闲'].join(' · ')}
       }catch(e){return {kind:'error',text:e.message}}
     }
   })
@@ -160,7 +165,17 @@ export function register(ctx,create=closed=>new WindowBridge(closed)) {
       }
     })
   }
+  if(previewOnce)open(undefined,true)
   ctx.effect(()=>()=>{disposed=true;owner?.view.close();owner=undefined},'virtual-desktop-pro.window')
 }
-export function apply(ctx){register(ctx)}
+export function apply(ctx){
+  let previewOnce=false
+  if(process.platform==='win32'&&process.env.LOCALAPPDATA){
+    try{
+      unlinkSync(join(process.env.LOCALAPPDATA,'DSH-Desk','open-once'))
+      previewOnce=true
+    }catch{} // No pending one-time connection check.
+  }
+  register(ctx,undefined,previewOnce)
+}
 export default {name,inject,apply}

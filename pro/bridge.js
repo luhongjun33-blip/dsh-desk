@@ -7,10 +7,10 @@ export class WindowBridge {
   #pending=new Map()
   #ended=false
   #child
-  constructor(onClose) {
-    this.ready=this.#start(onClose)
+  constructor(onClose,desktop=true,waiting=false) {
+    this.ready=this.#start(onClose,desktop,waiting)
   }
-  async #start(onClose) {
+  async #start(onClose,desktop,waiting) {
     const stop=message=>{
       if(this.#ended)return
       this.#ended=true
@@ -20,7 +20,7 @@ export class WindowBridge {
     try{
       const exe=await build()
       if(this.#ended)throw Error('插件已退出。')
-      const child=this.#child=spawn(exe,['--host'],{stdio:['pipe','pipe','ignore'],shell:false,windowsHide:false})
+      const child=this.#child=spawn(exe,[!desktop?'--host':waiting?'--preview':'--desktop'],{stdio:['pipe','pipe','ignore'],shell:false,windowsHide:false})
       child.once('error',e=>stop(e.message))
       child.once('exit',()=>stop('工作桌面已关闭。'))
       child.stdin.on('error',()=>stop('窗口连接不可用。'))
@@ -66,7 +66,7 @@ export class WindowBridge {
     await this.ready
     signal?.throwIfAborted()
     if(this.#ended)throw Error('工作桌面已关闭。')
-    if(this.#pending.size&&!['status','pause','show','mini','expand'].includes(action))throw Error('请等待当前任务完成。')
+    if(this.#pending.size&&!['status','pause','park','show','mini','expand'].includes(action))throw Error('请等待当前任务完成。')
     const id=String(++this.#next)
     const line=JSON.stringify({...payload,action,id})
     if(line.length>380000)throw Error('请求过大，未发送。')

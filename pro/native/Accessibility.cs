@@ -88,25 +88,58 @@ sealed class WindowAccess {
         }
         return new{window=current.Label,controls=names};
     }
-    internal object Press(string id,Form owner,Func<bool> allowed){
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr window);
+    static bool Beneath(AutomationElement node,AutomationElement ancestor){
+        for(int depth=0;node!=null&&depth<48;depth++){
+            if(Automation.Compare(node,ancestor))return true;
+            node=TreeWalker.RawViewWalker.GetParent(node);
+        }
+        return false;
+    }
+    void Check(Item current,Item target){
+        Validate(current);
+        var e=target.Node;
+        if(!Accessible(e,current.Pid)||e.Current.Name!=target.Label||!Beneath(e,current.Node))
+            throw new Exception("控件已变化或已离开授权窗口。请重新读取。");
+    }
+    internal async System.Threading.Tasks.Task<object> Press(string id,bool moveOnly,Form owner,DeskPointer pointer,Func<bool> allowed){
         Item target,current=chosen;Validate(current);
         if(!buttons.TryGetValue(id,out target))throw new Exception("控件列表已失效，请重新读取。");
         buttons.Clear();
-        var confirmation=MessageBox.Show(owner,"允许 AI 在以下窗口操作一次？\r\n\r\n"+current.Label+"\r\n控件 · "+target.Label,
+        if(!allowed())throw new Exception("已暂停。");
+        if(owner.WindowState==FormWindowState.Minimized)owner.WindowState=FormWindowState.Normal;
+        owner.Activate();
+        var confirmation=MessageBox.Show(owner,(moveOnly?"只移动鼠标到这个控件？":"移动鼠标并操作一次这个控件？")+"\r\n\r\n"+current.Label+"\r\n控件 · "+target.Label,
             "子桌面操作确认",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
         if(confirmation!=DialogResult.Yes||!allowed())throw new Exception("操作未获授权。");
-        Validate(current);
+        Check(current,target);
+        SetForegroundWindow(new IntPtr(current.Node.Current.NativeWindowHandle));
+        owner.WindowState=FormWindowState.Minimized;
+        await System.Threading.Tasks.Task.Delay(280);
+        Check(current,target);
         var e=target.Node;
-        if(!Accessible(e,current.Pid)||e.Current.Name!=target.Label)throw new Exception("控件已变化。");
-        var cursor=e;
-        int depth=0;
-        while(cursor!=null&&!Automation.Compare(cursor,current.Node)&&++depth<40)cursor=TreeWalker.ControlViewWalker.GetParent(cursor);
-        if(cursor==null||!Automation.Compare(cursor,current.Node)||!allowed())throw new Exception("控件已离开授权窗口。");
-        object pattern;
-        if(e.TryGetCurrentPattern(SelectionItemPattern.Pattern,out pattern))((SelectionItemPattern)pattern).Select();
-        else if(e.TryGetCurrentPattern(InvokePattern.Pattern,out pattern))((InvokePattern)pattern).Invoke();
-        else if(e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out pattern))((ExpandCollapsePattern)pattern).Expand();
-        else throw new Exception("此控件没有受支持的操作。请手动接管。");
-        return new{invoked=target.Label};
+        System.Windows.Point hit;
+        if(!e.TryGetClickablePoint(out hit)||!e.Current.BoundingRectangle.Contains(hit))throw new Exception("请先让目标控件完整可见。");
+        var point=new Point(checked((int)Math.Round(hit.X)),checked((int)Math.Round(hit.Y)));
+        bool activated=false;
+        try{
+            await pointer.MoveTo(point,allowed);
+            Check(current,target);
+            var pos=new System.Windows.Point(point.X,point.Y);
+            if(!e.Current.BoundingRectangle.Contains(pos)||!Beneath(AutomationElement.FromPoint(pos),e))
+                throw new Exception("目标已移动或被遮挡，未点击。");
+            if(moveOnly){DeskPointer.Demand(point,allowed);return new{moved=target.Label};}
+            object pattern;
+            Action invoke;
+            if(e.TryGetCurrentPattern(SelectionItemPattern.Pattern,out pattern))invoke=((SelectionItemPattern)pattern).Select;
+            else if(e.TryGetCurrentPattern(InvokePattern.Pattern,out pattern))invoke=((InvokePattern)pattern).Invoke;
+            else if(e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out pattern))invoke=((ExpandCollapsePattern)pattern).Expand;
+            else throw new Exception("此控件没有受支持的操作。请手动接管。");
+            DeskPointer.Demand(point,allowed);
+            invoke();
+            activated=true;
+            return new{invoked=target.Label};
+        }finally{pointer.Finish(activated);}
     }
 }

@@ -15,8 +15,8 @@ static class Pro {
         object x; return m.TryGetValue(key,out x) && x!=null ? Convert.ToString(x) : "";
     }
     internal static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
-    internal static readonly StreamWriter Output=new StreamWriter(Console.OpenStandardOutput(),Utf8){AutoFlush=true};
-    internal static void Report(object value){try{Output.WriteLine(Json.Serialize(value));}catch(IOException){}}
+    internal static StreamWriter Output=new StreamWriter(Console.OpenStandardOutput(),Utf8){AutoFlush=true};
+    internal static void Report(object value){try{Output.WriteLine(Json.Serialize(value));}catch(IOException){}catch(ObjectDisposedException){}}
     internal static int Session {get{using(var me=Process.GetCurrentProcess())return me.SessionId;}}
     internal static string PipeName(int child){return "DSH.Workspace.Pro.v2."+child;}
     [DllImport("wtsapi32.dll",SetLastError=true)] static extern bool WTSIsChildSessionsEnabled(out bool enabled);
@@ -38,13 +38,13 @@ static class Pro {
         if(!WTSIsChildSessionsEnabled(out flag))throw new Exception("无法读取子会话开关，错误码 "+Marshal.GetLastWin32Error());
         return flag;
     }
-    internal static int Peer(PipeStream pipe,bool parent) {
+    internal static int Peer(PipeStream pipe,bool parent,bool sameSession=false) {
         uint id;
         var h=pipe.SafePipeHandle.DangerousGetHandle();
         if(!(parent?GetNamedPipeClientProcessId(h,out id):GetNamedPipeServerProcessId(h,out id)))throw new Exception("无法验证本机工作面板。");
         using(var p=Process.GetProcessById((int)id)){
             if(!string.Equals(p.MainModule.FileName,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase)
-                || p.SessionId==Session || p.SessionId<=0)throw new Exception("工作面板必须在同一台电脑的另一个专用会话内运行。");
+                || (p.SessionId==Session)!=sameSession || p.SessionId<=0)throw new Exception("工作面板必须在同一台电脑的另一个专用会话内运行。");
             return p.SessionId;
         }
     }
@@ -62,7 +62,14 @@ static class Pro {
                 }
                 return 0;
             }
-            if(args.Length==1&&args[0]=="--host") Application.Run(new PanelWindow());
+            if(args.Length==1&&args[0]=="--restore"){
+                if(!Resume.Known(Child(),true))return 3;
+                using(var waiting=Resume.Waiter())Application.Run(new PanelWindow(true,false,waiting));
+                return 0;
+            }
+            if(args.Length==1&&args[0]=="--desktop"&&Resume.Forward())return 0;
+            if(args.Length==1&&(args[0]=="--host"||args[0]=="--desktop"||args[0]=="--preview")) Application.Run(new PanelWindow(args[0]!="--host",args[0]!="--preview"));
+            else if(args.Length==2&&args[0]=="--join") Launch.Join(args[1]);
             else if(args.Length==0) Application.Run(new Worker());
             else return 2;
             return 0;
@@ -84,7 +91,7 @@ sealed class DesktopView : AxHost {
     Action<int> disconnected;
     internal event Action LoginComplete;
     internal event Action<int> Lost;
-    public DesktopView():base("A0C63C30-F08D-4AB4-907C-34905D770C7D"){Dock=DockStyle.Fill;}
+    public DesktopView():base("8B918B82-7985-4C24-89DF-C33AD2BBFBCD"){Dock=DockStyle.Fill;}
     internal bool IsLocal { get{object flag; options.Get("ConnectToChildSession",out flag);return flag is bool && (bool)flag;} }
     internal bool Connected {get{return client!=null && (int)client.Connected==1;}}
     internal void Configure() {
@@ -92,26 +99,29 @@ sealed class DesktopView : AxHost {
         var obj=GetOcx();
         if(obj==null)throw new Exception("本机 Windows RDP 控件未就绪。");
         options=(LocalOptions)obj;
-        object flag=true;options.Put("ConnectToChildSession",ref flag);
-        if(!IsLocal)throw new Exception("无法锁定本机子会话，已取消。");
         dynamic ax=obj;
         ax.Server="localhost";ax.DesktopWidth=1440;ax.DesktopHeight=900;ax.ColorDepth=32;
-        dynamic adv=ax.AdvancedSettings7;
+        // Let Windows choose its own current identity; never supply a password or override the domain.
+        dynamic adv=ax.AdvancedSettings9;
+        adv.EnableCredSspSupport=true;adv.GrabFocusOnConnect=false;
         adv.SmartSizing=true;
         adv.RedirectClipboard=false;adv.RedirectDrives=false;adv.RedirectPrinters=false;
         adv.RedirectSmartCards=false;adv.RedirectPorts=false;adv.EnableAutoReconnect=false;
         adv.DisplayConnectionBar=false;
+        object flag=true;options.Put("ConnectToChildSession",ref flag);
+        if(!IsLocal)throw new Exception("无法锁定本机子会话，已取消。");
         loggedIn=delegate{if(LoginComplete!=null)LoginComplete();};
         disconnected=delegate(int code){if(Lost!=null)Lost(code);};
         ComEventsHelper.Combine(obj,EventId,3,loggedIn);
         ComEventsHelper.Combine(obj,EventId,4,disconnected);
         client=obj;
     }
-    internal void Open() {
+    internal void Open(int expected) {
         if(!Pro.Enabled()||!IsLocal||!String.Equals((string)client.Server,"localhost",StringComparison.OrdinalIgnoreCase))
             throw new Exception("Windows 本机子会话不可用。");
-        if(Pro.Child()!=-1) throw new Exception("系统已有子桌面。为防止影响其他任务，本插件不会连接已有会话。请先在原应用中保存并注销该子桌面。");
-        client.Connect();
+        if(Pro.Child()!=expected||(expected!=-1&&!Resume.Known(expected,true)))throw new Exception("子桌面已变化或无法验证归属，连接已取消。");
+        object ax=client;
+        ax.GetType().InvokeMember("Connect",System.Reflection.BindingFlags.InvokeMethod,null,ax,null);
     }
     internal void Release(){
         if(client==null)return;

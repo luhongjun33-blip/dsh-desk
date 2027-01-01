@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {command,register} from '../pro/index.js'
 
-function mock({ready=Promise.resolve(),followed=true}={}){
+function mock({ready=Promise.resolve(),followed=true,previewOnce=false}={}){
   const tools=new Map(),events=[]
   let dispose,handler,launches=0,pane
   const hooks={}
@@ -14,7 +14,7 @@ function mock({ready=Promise.resolve(),followed=true}={}){
     launches++
     pane={activity:(...args)=>events.push(args),ready,close(){clear(this)},async request(op,data){events.push([op,data]);return {ok:true,followed}}}
     return pane
-  })
+  },previewOnce)
   const create=id=>({session:{id}})
   const cmd=(rawInput='',session='one')=>handler({agent:create(session),rawInput})
   const run=(name,args={},session='one',signal=new AbortController().signal)=>tools.get('vdp_'+name).execute(args,{agent:create(session),signal})
@@ -155,4 +155,34 @@ test('follow only after idle and host approval, never move a connected workspace
     assert.equal((await f.cmd('status','one')).kind,followed?'error':'success')
     assert.equal(f.count(),1)
   }
+})
+
+test('only verified control IDs can request movement',()=>{
+  const control='04a9846af528'
+  assert.deepEqual(command('press',{control,mode:'move',x:0,y:1}),['press',{control,mode:'move'}])
+  assert.throws(()=>command('press',{control,mode:'drag'}))
+  assert.throws(()=>command('press',{control:[control]}))
+})
+
+test('a one-time connection check is claimed only by the first user turn',async()=>{
+  const f=mock({previewOnce:true})
+  assert.equal(f.count(),1)
+  await assert.rejects(f.run('controls'),/其他对话/)
+  await f.step('first')
+  assert.ok((await f.run('status',{},'first')).ok)
+  assert.equal(f.count(),1)
+  await assert.rejects(f.run('status',{},'second'),/其他对话/)
+  f.dispose()
+})
+
+test('park is user-only, never starts a window, and stays scoped to its owner',async()=>{
+  const f=mock()
+  await f.cmd('park')
+  assert.equal(f.count(),0)
+  await f.cmd('show')
+  assert.equal((await f.cmd('park','two')).kind,'error')
+  await f.cmd('park')
+  assert.deepEqual(f.events,[['park',{}]])
+  assert.throws(()=>command('park',{}))
+  f.dispose()
 })

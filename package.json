@@ -1,8 +1,8 @@
 {
   "name": "dsh-virtual-desktop-pro",
-  "version": "0.2.0-beta.4",
+  "version": "0.2.0-beta.12",
   "private": true,
-  "description": "DSH 桌面 · 自动显示当前对话的工具进度、耗时和最近操作。可选 Windows 本机子桌面与 Office 协作。",
+  "description": "DSH 桌面 · 随任务打开 Windows 子桌面，显示资源管理器和 Office 窗口中的鼠标移动与点击。",
   "type": "module",
   "main": "./pro/index.js",
   "exports": {
