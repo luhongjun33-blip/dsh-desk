@@ -119,7 +119,7 @@ sealed class Workspace {
     }
     void Demand(){if(!approved())throw new Exception("子桌面连接已关闭，或用户已暂停。");}
     // Only the visible worker inside a verified child session can call this method.
-    void Office(string dest,string text){
+    void Office(string dest,string text,Action<string> progress){
         string ext=Path.GetExtension(dest).ToLowerInvariant(), prog;
         switch(ext){
             case ".docx":prog="Word.Application";break;
@@ -130,15 +130,16 @@ sealed class Workspace {
         var type=Type.GetTypeFromProgID(prog);
         if(type==null)throw new Exception("子桌面未检测到对应的 Microsoft Office 应用。");
         Demand();
+        progress("启动 "+prog.Split('.')[0]);
         dynamic app=Activator.CreateInstance(type);
         dynamic doc=null;
         try{
             Demand();
             if(ext==".docx"){
-                app.Visible=true;doc=app.Documents.Add();
+                app.Visible=true;doc=app.Documents.Add();progress("写入 Word 正文");
                 doc.Content.Text=text.Replace("\r\n","\n").Replace('\n','\r');
             } else if(ext==".xlsx"){
-                app.Visible=true;doc=app.Workbooks.Add();
+                app.Visible=true;doc=app.Workbooks.Add();progress("填充 Excel 表格");
                 var rows=Rows(text);int cols=rows.Max(r=>r.Length);
                 var values=new object[rows.Length,cols];
                 for(int r=0;r<rows.Length;r++)for(int c=0;c<rows[r].Length;c++)values[r,c]=rows[r][c];
@@ -149,8 +150,10 @@ sealed class Workspace {
             } else {
                 app.Visible=-1;doc=app.Presentations.Add(-1);
                 int index=0;
-                foreach(var page in Slides(text)){
+                var pages=Slides(text);
+                foreach(var page in pages){
                     Demand();
+                    progress("制作幻灯片 "+(index+1)+" / "+pages.Length);
                     var pair=page.Split(new[]{'\n'},2);
                     dynamic slide=doc.Slides.Add(++index,2);
                     slide.Shapes.Title.TextFrame.TextRange.Text=pair[0];
@@ -159,6 +162,7 @@ sealed class Workspace {
             }
             Demand();CheckFolder();
             if(File.Exists(dest)||Directory.Exists(dest))throw new Exception("目标已存在，请在应用中手动另存。");
+            progress("保存文档");
             if(ext==".docx")doc.SaveAs2(dest,16);
             else if(ext==".xlsx")doc.SaveAs(dest,51);
             else doc.SaveAs(dest,24);
@@ -168,7 +172,7 @@ sealed class Workspace {
             if(Marshal.IsComObject((object)app))Marshal.ReleaseComObject((object)app);
         }
     }
-    internal object Execute(Map m){
+    internal object Execute(Map m,Action<string> progress=null){
         Demand();
         string action=m.S("action"),rel=m.S("path"),text=m.S("text");
         if(text.Length>60000||text.IndexOf('\0')>=0)throw new Exception("文本不能超过 60000 字或含 NUL。");
@@ -184,7 +188,7 @@ sealed class Workspace {
                 using(var file=File.Open(target,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                     byte[] data=Pro.Utf8.GetBytes(text);file.Write(data,0,data.Length);
                 }break;
-            case "office":Office(target,text);break;
+            case "office":Office(target,text,progress??delegate{});break;
             case "explore":
                 if(!Directory.Exists(target))throw new Exception("请选择文件夹。");
                 Demand();

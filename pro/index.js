@@ -46,31 +46,51 @@ const output={
   render:(_,result)=>[{type:'text',text:JSON.stringify(result)}]
 }
 export function register(ctx,create=closed=>new WindowBridge(closed)) {
-  let owner
+  let owner, sequence=0
+  // Forward only the tool identifier for this conversation. The observer must
+  // never change a tool's result or hold up dispatch while the window starts.
+  ctx.on('tools/execute',async (exec,next)=>{
+    const view=owner?.view
+    if(!view||exec.agent?.session?.id!==owner.id||typeof exec.name!=='string'||exec.name.startsWith('vdp_'))return next()
+    const token=String(++sequence)
+    const tool=/^[a-zA-Z0-9_.:-]{1,80}$/.test(exec.name)?exec.name:'other'
+    function notify(phase){
+      if(view!==owner?.view)return
+      try{view.activity(token,tool,phase)}catch{}
+    }
+    notify('start')
+    let phase='failed'
+    try{
+      const result=await next()
+      if(!result?.isError)phase='done'
+      return result
+    }finally{notify(exec.signal?.aborted?'cancelled':phase)}
+  })
   function active(id){
     if(!owner)throw Error('请用户先在对话内输入 /vdp，并在工作桌面中连接、配对、授权。')
     if(owner.id!==id)throw Error('桌面属于其他对话。不得共用。')
     return owner.view
   }
   ctx.commands.register({
-    name:'vdp',definitionId:name,description:'Windows 本机工作桌面 · 打开、接管或查看状态',
-    input:{hint:'[show | pause | status | help]'},
+    name:'vdp',definitionId:name,description:'DSH 小桌面 · 查看当前对话的操作和 Windows 子桌面',
+    input:{hint:'[show | mini | expand | pause | status | help]'},
     async handler({agent,rawInput='',signal}){
       try {
         const action=rawInput.trim().toLowerCase()||'show'
-        if(action==='help')return {kind:'success',text:'输入 /vdp 后点击连接本机。在新桌面内按「工作面板路径」提示打开面板，选定工作文件夹，再点击「交给 AI」。输入 /vdp pause 接管。'}
-        if(!['show','pause','status'].includes(action))throw Error('可用 /vdp、/vdp pause、/vdp status、/vdp help。')
+        if(action==='help')return {kind:'success',text:'/vdp 打开当前对话的小桌面，/vdp mini 置顶，/vdp expand 放大。要查看 Windows 画面，点击连接本机。在新桌面内按「面板路径」提示打开面板，选定工作文件夹，再点击「交给 AI」。/vdp pause 仅接管子桌面。'}
+        if(!['show','mini','expand','pause','status'].includes(action))throw Error('可用 /vdp、/vdp mini、/vdp expand、/vdp pause、/vdp status、/vdp help。')
         const id=key(agent)
         signal?.throwIfAborted()
         if(!owner){
-          if(action!=='show')return {kind:'success',text:'工作桌面未打开。'}
+          if(['status','pause'].includes(action))return {kind:'success',text:'工作桌面未打开。'}
           const view=create(v=>{if(owner?.view===v)owner=undefined})
           owner={id,view}
           try{await view.ready}catch(e){if(owner?.view===view)owner=undefined;throw e}
-          return {kind:'success',text:'已打开预览窗口。点击「连接本机」，再按「工作面板路径」中的说明配对。尚未启用 AI 操作。'}
+          if(action==='expand')await view.request(action,{},signal)
+          return {kind:'success',text:'已打开 DSH 小桌面，显示本对话的工具名称和状态。要查看 Windows 画面，请点击「连接本机」。尚未授权子桌面。'}
         }
         const s=await active(id).request(action,{},signal)
-        return {kind:'success',text:[s.connected?'Windows 已连接':'未连接',s.paired?'工作文件夹已配对':'未配对',s.control==='agent'?'AI 已授权':'手动控制',s.busy?'有操作尚未完成':'空闲'].join(' · ')}
+        return {kind:'success',text:[s.mini?'小窗':'大窗',s.connected?'Windows 已连接':'未连接',s.paired?'工作文件夹已配对':'未配对',s.control==='agent'?'AI 已授权':'手动控制',s.busy?'有操作尚未完成':'空闲'].join(' · ')}
       }catch(e){return {kind:'error',text:e.message}}
     }
   })

@@ -7,17 +7,17 @@ import {command,register} from '../pro/index.js'
 
 function mock(){
   const tools=new Map(),events=[]
-  let dispose,handler,launches=0
-  const ctx={commands:{register:c=>{handler=c.handler}},tools:{register:x=>tools.set(x.name,x)},effect:init=>{dispose=init()}}
+  let observe,dispose,handler,launches=0
+  const ctx={on:(event,fn)=>{assert.equal(event,'tools/execute');observe=fn},commands:{register:c=>{handler=c.handler}},tools:{register:x=>tools.set(x.name,x)},effect:init=>{dispose=init()}}
   register(ctx,clear=>{
     launches++
-    const pane={ready:Promise.resolve(),close:()=>clear(pane),async request(op,data){events.push([op,data]);return {ok:true}}}
+    const pane={activity:(...args)=>events.push(args),ready:Promise.resolve(),close:()=>clear(pane),async request(op,data){events.push([op,data]);return {ok:true}}}
     return pane
   })
   const create=id=>({session:{id}})
   const cmd=(rawInput='',session='one')=>handler({agent:create(session),rawInput})
   const run=(name,args={},session='one',signal=new AbortController().signal)=>tools.get('vdp_'+name).execute(args,{agent:create(session),signal})
-  return {count:()=>launches,events,cmd,run,dispose,tools}
+  return {observe,count:()=>launches,events,cmd,run,dispose,tools}
 }
 test('manual startup, one owner, no opening by model',async()=>{
   const f=mock()
@@ -71,4 +71,29 @@ test('syntax-check archived JS if present without running it',()=>{
     const path=fileURLToPath(new URL('../'+file,import.meta.url))
     if(existsSync(path))execFileSync(process.execPath,['--check',path],{windowsHide:true})
   }
+})
+
+test('view commands reuse the same owner and never grant access',async()=>{
+  const f=mock()
+  await f.cmd('mini')
+  await f.cmd('expand')
+  await f.cmd('mini')
+  assert.equal((await f.cmd('mini','two')).kind,'error')
+  assert.equal(f.count(),1)
+  assert.deepEqual(f.events,[['expand',{}],['mini',{}]])
+})
+test('observer is scoped, excludes payloads, preserves success, errors and cancellation',async()=>{
+  const f=mock(),exec={name:'read',agent:{session:{id:'one'}},args:{text:'secret'}}
+  const value={content:'private'}
+  await f.observe(exec,()=>value)
+  await f.cmd()
+  await f.observe({...exec,agent:{session:{id:'two'}}},()=>value)
+  await f.observe({...exec,name:'vdp_read'},()=>value)
+  assert.equal(f.events.length,0)
+  assert.equal(await f.observe(exec,()=>value),value)
+  await assert.rejects(f.observe(exec,()=>{throw Error('test')}),/test/)
+  await f.observe(exec,()=>({isError:true}))
+  await f.observe({...exec,signal:AbortSignal.abort()},()=>value)
+  assert.deepEqual(f.events,[['1','read','start'],['1','read','done'],['2','read','start'],['2','read','failed'],
+    ['3','read','start'],['3','read','failed'],['4','read','start'],['4','read','cancelled']])
 })

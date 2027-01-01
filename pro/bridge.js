@@ -57,11 +57,16 @@ export class WindowBridge {
       signal?.addEventListener('abort',cancel,{once:true})
     })
   }
+  activity(token,tool,phase) {
+    const stream=this.#child?.stdin
+    if(!this.#ended&&stream?.writable)
+      stream.write(JSON.stringify({action:'activity',token,tool,phase})+'\n')
+  }
   async request(action,payload={},signal) {
     await this.ready
     signal?.throwIfAborted()
     if(this.#ended)throw Error('工作桌面已关闭。')
-    if(this.#pending.size&&!['status','pause','show'].includes(action))throw Error('请等待当前任务完成。')
+    if(this.#pending.size&&!['status','pause','show','mini','expand'].includes(action))throw Error('请等待当前任务完成。')
     const id=String(++this.#next)
     const line=JSON.stringify({...payload,action,id})
     if(line.length>380000)throw Error('请求过大，未发送。')

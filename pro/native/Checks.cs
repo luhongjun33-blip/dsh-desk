@@ -12,6 +12,19 @@ static class Checks {
         using(var w=new StreamWriter(zip.CreateEntry(part).Open(),Pro.Utf8))w.Write(xml);
     }
     internal static void Run(){
+        using(var board=new ActivityBoard()){
+            var event1=new Map{{"tool","read"},{"token","1"},{"phase","start"},{"text","secret"}};
+            board.Observe(event1);
+            Require(board.Current.Detail=="read"&&board.Current.Title=="读取文件","activity privacy");
+            board.Start("2","并行操作","测试");
+            Require(board.ActiveCount==2,"parallel activities");
+            board.Step("2","保存文档");
+            Require(board.Current.Title=="保存文档","live Office stage");
+            board.Finish("2","失败");
+            Require(board.ActiveCount==1&&board.Current.Running,"pending activity");
+            event1["phase"]="done";board.Observe(event1);
+            Require(board.ActiveCount==0&&board.Current.State=="已完成","activity complete");
+        }
         var gate=new Gate();
         Deny(()=>gate.Enable());gate.Child=15;Deny(()=>gate.Enable());gate.Paired=true;gate.Enable();
         int original=gate.Generation;

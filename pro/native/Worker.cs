@@ -75,7 +75,7 @@ sealed class Worker:Form {
                 if(line==null||line.Length>400000||!Verified(client))break;
                 var m=Pro.Json.Deserialize<Map>(line);
                 string id=m.S("id"),op=m.S("action");
-                status.Text=folder+"\r\n正在处理 "+op+"  "+m.S("path");
+                status.Text=folder+"\r\n正在处理 "+Activity.Label(op)+"  "+m.S("path");
                 await Task.Yield();
                 if(!Verified(client))break;
                 object reply;
@@ -87,8 +87,11 @@ sealed class Worker:Form {
                         tx.WriteLine("CONFIRM");
                         return rx.ReadLine()=="OK";
                     });
-                    else result=workspace.Execute(m);
-                    reply=new{id,result};status.Text=folder+"\r\n已处理 "+op+"  "+m.S("path");
+                    else result=workspace.Execute(m,stage=>{
+                        if(!Verified(client))throw new IOException("工作面板已断开。");
+                        tx.WriteLine("STAGE "+stage);
+                    });
+                    reply=new{id,result};status.Text=folder+"\r\n已处理 "+Activity.Label(op)+"  "+m.S("path");
                 }catch(Exception e){
                     reply=new{id,error=e.GetBaseException().Message};
                     status.Text=folder+"\r\n"+e.GetBaseException().Message;

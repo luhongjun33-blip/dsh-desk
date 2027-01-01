@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {pathToFileURL} from 'node:url'
 import {join} from 'node:path'
-import plugin from '../pro/index.js'
+const {default:plugin}=await import(process.env.DSH_TEST_ENTRY?pathToFileURL(process.env.DSH_TEST_ENTRY):'../pro/index.js')
 const dir=process.env.DSH_ASAR
 if(!dir)throw Error('Set DSH_ASAR to app.asar, then run this script with the desktop Electron Node runtime.')
 const load=n=>import(pathToFileURL(join(dir,'dsh','node_modules','@deepseek-ai',n,'lib','index.js')))
@@ -25,6 +25,16 @@ try{
     assert.equal(r.kind,'success',r.text)
     const current=await c.get('tools').get('vdp_status').execute({},{agent})
     assert.equal(current.connected,false)
+    assert.equal(current.mini,true)
+    assert.match((await call('expand')).text,/大窗/)
+    assert.match((await call('mini')).text,/小窗/)
+    const status=()=>c.get('tools').get('vdp_status').execute({},{agent})
+    await c.waterfall('tools/execute',{name:'read',agent},async()=>{
+      assert.equal((await status()).activeTools,1)
+      return {content:[]}
+    })
+    assert.equal((await status()).activeTools,0)
+    console.log('mini, expand and tool events verified')
     assert.equal(current.control,'user')
     await assert.rejects(c.get('tools').get('vdp_folder').execute({action:'list'},{agent}),/子桌面/)
     assert.match((await call(' pause')).text,/手动控制/)
