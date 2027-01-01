@@ -1,8 +1,8 @@
 # DSH Virtual Desktop Pro
 
-Windows 本地子桌面开发版，版本 **0.2.0-beta.3**。向 DSH 发送任务时，小桌面会自动打开。开发分支用于验证本机 Windows 和桌面版 Office 的协作方式，尚未完成真实子会话登录和应用联动验收。
+Windows 本地子桌面开发版，版本 **0.2.0-beta.4**。向 DSH 发送任务时，小桌面会自动打开。真实 Windows 子会话登录和桌面版 Office 联动仍在验收中。
 
-该版本面向 Windows 11 x64 和 DSH Desktop 0.3.x。预览窗使用微软的 [Windows 子会话](https://learn.microsoft.com/windows/win32/termserv/child-sessions) 控件。用户可以在完整的 Windows 桌面里手动操作。AI 通过子桌面内的工作面板处理选定目录，并可请求操作单独授权的 Office 或资源管理器控件。插件不发送全局键鼠输入，不控制日常主桌面。
+支持 Windows 11 x64 上的 DSH Desktop 0.3.x 和 0.4.x（从 0.4.0-rc.2 开始）。已用 0.4.0-rc.2 的加载器和工具调度器验证小窗。升级 DSH 后如看不到旧版小窗，请更新插件并重启 DSH。预览窗使用微软的 [Windows 子会话](https://learn.microsoft.com/windows/win32/termserv/child-sessions) 控件。用户可以在完整的 Windows 桌面里手动操作。AI 通过子桌面内的工作面板处理选定目录，并可请求操作单独授权的 Office 或资源管理器控件。插件不发送全局键鼠输入，不控制日常主桌面。
 
 ## DSH 小桌面
 
