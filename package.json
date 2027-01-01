@@ -2,7 +2,7 @@
   "name": "dsh-virtual-desktop-pro",
   "version": "0.2.0-beta.4",
   "private": true,
-  "description": "当前对话工具活动小窗、本机 Windows 子桌面，手动接管和经授权的文件夹、Word、Excel、PowerPoint 协作。发送任务自动打开预览。",
+  "description": "DSH 桌面 · 自动显示当前对话的工具进度、耗时和最近操作。可选 Windows 本机子桌面与 Office 协作。",
   "type": "module",
   "main": "./pro/index.js",
   "exports": {
@@ -12,7 +12,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/luhongjun33-blip/dsh-virtual-desktop-pro.git"
+    "url": "git+https://github.com/luhongjun33-blip/dsh-desk.git"
   },
   "files": [
     "pro/*.js",
@@ -42,5 +42,13 @@
     "build": "node pro/build.js",
     "check": "node --check pro/index.js && node --check pro/bridge.js && node --check pro/build.js && node --test test/desktop.test.js && node pro/build.js --verify",
     "test": "node --test test/desktop.test.js"
-  }
+  },
+  "homepage": "https://github.com/luhongjun33-blip/dsh-desk#readme",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "windows",
+    "desktop",
+    "tool-activity"
+  ]
 }
